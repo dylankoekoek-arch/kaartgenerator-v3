@@ -1,0 +1,672 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Kaartgenerator v3</title>
+  <style>
+    body {
+      margin: 0;
+      background: #f1f5f3;
+      color: #172a21;
+      font: 1rem/1.5 system-ui, sans-serif;
+    }
+
+    main {
+      max-width: 30rem;
+      margin: 3rem auto;
+      padding: 1.5rem;
+      background: white;
+      border: 1px solid #cbd8cf;
+      border-radius: 0.75rem;
+    }
+
+    h1 { margin-top: 0; }
+    .invoer-uitleg { margin-bottom: 0.75rem; }
+    form, #hoekpunten { display: grid; gap: 0.75rem; }
+    .hoekpunt { display: grid; gap: 0.35rem; }
+    .acties { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+    .verplaatsing { margin: 0; padding: 0; border: 0; min-width: 0; }
+    .verplaatsing legend { padding: 0; margin-bottom: 0.35rem; }
+    .pijltjes { display: grid; grid-template-columns: repeat(3, 2.75rem); gap: 0.25rem; }
+    .pijltjes button { min-height: 2.75rem; padding: 0; }
+    .pijltjes button:first-child { grid-column: 2; }
+    .pijltjes button:nth-child(2) { grid-column: 1; }
+
+    input, select, button {
+      font: inherit;
+      padding: 0.65rem 0.8rem;
+      border: 1px solid #617569;
+      border-radius: 0.4rem;
+    }
+
+    button {
+      background: #1c593c;
+      color: white;
+      cursor: pointer;
+    }
+
+    button[type="button"] { background: white; color: #1c593c; }
+    button:disabled { opacity: 0.6; cursor: default; }
+
+    output:not(:empty) { display: block; margin-top: 1rem; }
+
+    canvas:not([hidden]) {
+      display: block;
+      width: 100%;
+      max-width: 30rem;
+      height: auto;
+      margin-top: 1rem;
+      background: #edf5ef;
+      border-radius: 0.4rem;
+    }
+
+    #kaart-download { margin-top: 0.75rem; align-items: center; }
+    #kaart-download[hidden] { display: none; }
+
+    #kaartvergelijking { margin-top: 1.25rem; }
+    #kaartvergelijking h2 { margin: 0; }
+    main:has(#kaartvergelijking:not([hidden])) { box-sizing: border-box; max-width: 64rem; width: min(100%, 64rem); }
+    main:has(#kaartvergelijking:not([hidden])) form { max-width: 30rem; }
+    .bronkaarten {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
+      gap: 1rem;
+      margin-top: 1rem;
+    }
+    .bronkaart { margin: 0; min-width: 0; }
+    .bronkaart figcaption { font-weight: 600; }
+    .bronkaart canvas:not([hidden]) { margin-top: 0.25rem; }
+    .bronkaart p:empty { display: none; }
+    .bronkaart p { margin: 0.35rem 0 0; font-size: 0.85rem; }
+    .osm-venster {
+      position: relative;
+      overflow: hidden;
+      width: 100%;
+      max-width: 30rem;
+      aspect-ratio: 480 / 300;
+      margin-top: 0.25rem;
+      border-radius: 0.4rem;
+      background: #000;
+    }
+    .osm-werkvlak { position: absolute; width: 480px; height: 300px; transform-origin: top left; }
+    .osm-masker, .osm-masker iframe, .osm-werkvlak canvas { position: absolute; inset: 0; }
+    .osm-masker iframe { width: 100%; height: 100%; border: 0; pointer-events: none; }
+    .bronkaart .osm-werkvlak canvas:not([hidden]) { margin: 0; background: transparent; }
+
+    @media (max-width: 34rem) {
+      main { margin: 1rem; }
+      main:has(#kaartvergelijking:not([hidden])) { width: auto; }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Kaartgenerator v3</h1>
+    <p class="invoer-uitleg" id="invoer-uitleg">Voer de hoekpunten in zoals je ze tegenkomt als je langs de rand loopt. Gebruik per punt het formaat <strong>51.92, 4.48</strong> (breedtegraad, lengtegraad).</p>
+    <form id="hoekpunt-formulier" aria-describedby="invoer-uitleg" novalidate>
+      <div id="hoekpunten">
+        <div class="hoekpunt">
+          <label for="hoekpunt-1">Hoekpunt 1</label>
+          <input id="hoekpunt-1" type="text" value="51.94306344286699, 6.120524913289742" required>
+        </div>
+        <div class="hoekpunt">
+          <label for="hoekpunt-2">Hoekpunt 2</label>
+          <input id="hoekpunt-2" type="text" value="51.94332361654491, 6.1192304275221705" required>
+        </div>
+        <div class="hoekpunt">
+          <label for="hoekpunt-3">Hoekpunt 3</label>
+          <input id="hoekpunt-3" type="text" value="51.943168194542025, 6.118742265480438" required>
+        </div>
+        <div class="hoekpunt">
+          <label for="hoekpunt-4">Hoekpunt 4</label>
+          <input id="hoekpunt-4" type="text" value="51.94280443881733, 6.119090952655697" required>
+        </div>
+        <div class="hoekpunt">
+          <label for="hoekpunt-5">Hoekpunt 5</label>
+          <input id="hoekpunt-5" type="text" value="51.94294332771487, 6.119557657028737" required>
+        </div>
+        <div class="hoekpunt">
+          <label for="hoekpunt-6">Hoekpunt 6</label>
+          <input id="hoekpunt-6" type="text" value="51.9428011319328, 6.120362319731566" required>
+        </div>
+      </div>
+      <div class="acties">
+        <button id="voeg-hoekpunt-toe" type="button">Hoekpunt toevoegen</button>
+        <button id="verwijder-hoekpunt" type="button">Laatste punt verwijderen</button>
+        <button id="willekeurige-rechthoek" type="button">Willekeurige rechthoek</button>
+      </div>
+      <fieldset class="verplaatsing">
+        <legend>Verplaats alle hoekpunten (5 m per klik)</legend>
+        <div id="verplaats-pijltjes" class="pijltjes">
+          <button type="button" data-noord="5" aria-label="Naar het noorden">↑</button>
+          <button type="button" data-oost="-5" aria-label="Naar het westen">←</button>
+          <button type="button" data-noord="-5" aria-label="Naar het zuiden">↓</button>
+          <button type="button" data-oost="5" aria-label="Naar het oosten">→</button>
+        </div>
+      </fieldset>
+      <div class="acties">
+        <button type="submit">Toon kaart</button>
+      </div>
+    </form>
+    <output id="resultaat"></output>
+    <section id="kaartvergelijking" aria-labelledby="vergelijking-titel" hidden>
+      <h2 id="vergelijking-titel">Uitgeknipte kaarten</h2>
+      <div class="bronkaarten">
+        <figure class="bronkaart">
+          <figcaption>PDOK-zomerfoto · 25 cm</figcaption>
+          <canvas id="grens" width="480" height="300" role="img" aria-label="Uitgeknipte PDOK-zomerfoto" hidden></canvas>
+          <p>© <a href="https://www.beeldmateriaal.nl/dataroom">Beeldmateriaal Nederland</a> via PDOK (CC BY 4.0)</p>
+          <div id="kaart-download" class="acties" hidden>
+            <label for="downloadformaat">Bestandsformaat</label>
+            <select id="downloadformaat">
+              <option value="png">PNG</option>
+              <option value="jpeg">JPEG</option>
+              <option value="webp">WebP</option>
+            </select>
+            <button id="downloadkaart" type="button">Download zomerfoto</button>
+          </div>
+        </figure>
+        <figure class="bronkaart">
+          <figcaption>OpenStreetMap</figcaption>
+          <div id="openstreetmap-venster" class="osm-venster" role="img" aria-label="Uitgeknipte OpenStreetMap-kaart">
+            <div id="openstreetmap-werkvlak" class="osm-werkvlak" aria-hidden="true">
+              <div id="openstreetmap-masker" class="osm-masker">
+                <iframe id="openstreetmap-kaart" title="OpenStreetMap-standaardkaart" tabindex="-1"></iframe>
+              </div>
+              <canvas id="openstreetmap-rand" width="480" height="300"></canvas>
+            </div>
+          </div>
+          <p>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap-bijdragers</a></p>
+        </figure>
+      </div>
+    </section>
+  </main>
+
+  <template id="hoekpunt-sjabloon">
+    <div class="hoekpunt">
+      <label></label>
+      <input type="text" required>
+    </div>
+  </template>
+
+  <script>
+    function maakWmsAanvraag({ dienst, laag, bbox, breedte, hoogte, formaat, projectie }) {
+      const url = new URL(dienst);
+      url.search = new URLSearchParams({
+        SERVICE: "WMS",
+        VERSION: "1.1.1",
+        REQUEST: "GetMap",
+        LAYERS: laag,
+        STYLES: "",
+        FORMAT: formaat,
+        SRS: projectie,
+        BBOX: bbox.join(","),
+        WIDTH: Math.max(1, Math.round(breedte)),
+        HEIGHT: Math.max(1, Math.round(hoogte)),
+      });
+      return url;
+    }
+
+    const pdokLuchtfoto = {
+      dienst: "https://service.pdok.nl/hwh/luchtfotorgb/wms/v1_0",
+      laag: "Actueel_ortho25",
+      formaat: "image/jpeg",
+    };
+
+    function naarWereldpunt([breedtegraad, lengtegraad]) {
+      // OpenStreetMap gebruikt Web Mercator. De hele wereld loopt van 0 tot 1.
+      const begrensdeBreedtegraad = Math.min(85.05112878, Math.max(-85.05112878, breedtegraad));
+      const radialen = begrensdeBreedtegraad * Math.PI / 180;
+      return [(lengtegraad + 180) / 360, (1 - Math.asinh(Math.tan(radialen)) / Math.PI) / 2];
+    }
+
+    function wereldvakNaarMeters(west, noord, oost, zuid) {
+      const wereldhelft = 20037508.342789244;
+      return [
+        (2 * west - 1) * wereldhelft,
+        (1 - 2 * zuid) * wereldhelft,
+        (2 * oost - 1) * wereldhelft,
+        (1 - 2 * noord) * wereldhelft,
+      ];
+    }
+
+    function maakOpenStreetMapVenster(kaartvenster, breedte, hoogte) {
+      const { midden: [middenX, middenY], schaal } = kaartvenster;
+      const zoom = Math.max(0, Math.min(22, Math.floor(Math.log2(schaal / 512))));
+      const tegelSchaal = 512 * 2 ** zoom;
+      // De standaardinvoegkaart rondt de zoom af. Een iets kleiner venster
+      // selecteert het berekende gehele zoomniveau zonder randeffecten.
+      const afstandX = 0.44 * breedte / tegelSchaal;
+      const afstandY = 0.44 * hoogte / tegelSchaal;
+      const lengtegraad = x => x * 360 - 180;
+      const breedtegraad = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180 / Math.PI;
+      const bbox = [
+        lengtegraad(middenX - afstandX),
+        breedtegraad(middenY + afstandY),
+        lengtegraad(middenX + afstandX),
+        breedtegraad(middenY - afstandY),
+      ];
+      const url = new URL("https://www.openstreetmap.org/export/embed.html");
+      url.search = new URLSearchParams({ bbox: bbox.join(","), layer: "mapnik", theme: "light" });
+      return { url, schaalcorrectie: schaal / tegelSchaal };
+    }
+
+    function leesHoekpunt(regel) {
+      const delen = regel.split(",");
+      if (delen.length !== 2 || delen.some(deel => deel.trim() === "")) {
+        throw new Error("Vul twee getallen in, gescheiden door een komma. Gebruik een punt voor decimalen.");
+      }
+
+      const [breedtegraad, lengtegraad] = delen.map(Number);
+      if (!Number.isFinite(breedtegraad) || !Number.isFinite(lengtegraad)) {
+        throw new Error("Vul geldige getallen in, bijvoorbeeld 51.92, 4.48.");
+      }
+      if (Math.abs(breedtegraad) > 90 || Math.abs(lengtegraad) > 180) {
+        throw new Error("Gebruik een breedtegraad tussen −90 en 90 en een lengtegraad tussen −180 en 180.");
+      }
+
+      return [breedtegraad, lengtegraad];
+    }
+
+    function berekenKaartvenster(punten, breedte, hoogte) {
+      const wereldpunten = punten.map(naarWereldpunt);
+      let [west, noord] = wereldpunten[0];
+      let zuid = noord;
+      let oost = west;
+      for (const [x, y] of wereldpunten) {
+        noord = Math.min(noord, y);
+        zuid = Math.max(zuid, y);
+        west = Math.min(west, x);
+        oost = Math.max(oost, x);
+      }
+
+      const gebiedBreedte = oost - west;
+      const gebiedHoogte = zuid - noord;
+      const rand = 36;
+      const schaal = Math.min(
+        (breedte - 2 * rand) / gebiedBreedte,
+        (hoogte - 2 * rand) / gebiedHoogte,
+      );
+      if (!Number.isFinite(schaal)) {
+        throw new Error("De hoekpunten liggen te dicht bij elkaar om te tekenen.");
+      }
+
+      const links = (breedte - gebiedBreedte * schaal) / 2;
+      const boven = (hoogte - gebiedHoogte * schaal) / 2;
+      const schermpunten = wereldpunten.map(([x, y]) => [
+        links + (x - west) * schaal,
+        boven + (y - noord) * schaal,
+      ]);
+
+      return {
+        schermpunten,
+        bbox: wereldvakNaarMeters(west, noord, oost, zuid),
+        fotoVlak: [links, boven, gebiedBreedte * schaal, gebiedHoogte * schaal],
+        midden: [(west + oost) / 2, (noord + zuid) / 2],
+        schaal,
+      };
+    }
+
+    function randenRaken(a, b, c, d) {
+      // Als de rechthoeken rond de twee randen los van elkaar liggen,
+      // kunnen de randen elkaar niet raken.
+      for (const as of [0, 1]) {
+        if (Math.max(a[as], b[as]) < Math.min(c[as], d[as]) ||
+            Math.max(c[as], d[as]) < Math.min(a[as], b[as])) {
+          return false;
+        }
+      }
+
+      // Het teken geeft aan of een punt links of rechts van de lijn ligt.
+      function kantVanLijn([x1, y1], [x2, y2], [x, y]) {
+        const kruisproduct = (x2 - x1) * (y - y1) - (y2 - y1) * (x - x1);
+        return Math.abs(kruisproduct) < 1e-8 ? 0 : Math.sign(kruisproduct);
+      }
+
+      return kantVanLijn(a, b, c) * kantVanLijn(a, b, d) <= 0 &&
+             kantVanLijn(c, d, a) * kantVanLijn(c, d, b) <= 0;
+    }
+
+    function controleerGrens(punten) {
+      let dubbeleOppervlakte = 0;
+      for (let eerste = 0; eerste < punten.length; eerste += 1) {
+        const a = punten[eerste];
+        const b = punten[(eerste + 1) % punten.length];
+        dubbeleOppervlakte += a[0] * b[1] - b[0] * a[1];
+
+        // Buren delen al een hoekpunt. Vergelijk alleen randen verderop.
+        for (let tweede = eerste + 2; tweede < punten.length; tweede += 1) {
+          if (eerste === 0 && tweede === punten.length - 1) {
+            continue;
+          }
+
+          const c = punten[tweede];
+          const d = punten[(tweede + 1) % punten.length];
+          if (randenRaken(a, b, c, d)) {
+            throw new Error("Twee randen kruisen of raken elkaar. Vul de punten in volgorde langs de rand in.");
+          }
+        }
+      }
+
+      if (Math.abs(dubbeleOppervlakte) < 1e-8) {
+        throw new Error("De hoekpunten sluiten geen gebied in. Kies punten die samen een vlak vormen.");
+      }
+    }
+
+    function maakGrenspad(punten) {
+      const pad = new Path2D();
+      const [eerstePunt, ...overigePunten] = punten;
+      pad.moveTo(...eerstePunt);
+      for (const [x, y] of overigePunten) {
+        pad.lineTo(x, y);
+      }
+      pad.closePath();
+      return pad;
+    }
+
+    function tekenGrens(canvas, punten) {
+      const pen = canvas.getContext("2d");
+      const pad = maakGrenspad(punten);
+      pen.clearRect(0, 0, canvas.width, canvas.height);
+      pen.fillStyle = "#c6dbc9";
+      pen.fill(pad);
+      pen.strokeStyle = "#1c593c";
+      pen.lineWidth = 3;
+      pen.stroke(pad);
+
+      punten.forEach(([x, y], index) => {
+        pen.beginPath();
+        pen.arc(x, y, 10, 0, 2 * Math.PI);
+        pen.fillStyle = "#1c593c";
+        pen.fill();
+        pen.fillStyle = "#ffffff";
+        pen.font = "bold 12px system-ui";
+        pen.textAlign = "center";
+        pen.textBaseline = "middle";
+        pen.fillText(String(index + 1), x, y);
+      });
+    }
+
+    async function haalLuchtfotoOp(bbox, breedte, hoogte, signal) {
+      const aanvraag = maakWmsAanvraag({
+        ...pdokLuchtfoto,
+        bbox,
+        breedte,
+        hoogte,
+        projectie: "EPSG:3857",
+      });
+      const antwoord = await fetch(aanvraag, { signal });
+      if (!antwoord.ok || !antwoord.headers.get("Content-Type")?.startsWith("image/jpeg")) {
+        throw new Error("PDOK heeft geen JPEG teruggestuurd.");
+      }
+      return createImageBitmap(await antwoord.blob());
+    }
+
+    function tekenLuchtfoto(canvas, kaartvenster, foto) {
+      const [x, y, breedte, hoogte] = kaartvenster.fotoVlak;
+      const links = Math.floor(x) - 1;
+      const boven = Math.floor(y) - 1;
+      const uitsnede = document.createElement("canvas");
+      uitsnede.width = Math.ceil(x + breedte) - links + 1;
+      uitsnede.height = Math.ceil(y + hoogte) - boven + 1;
+
+      const pen = uitsnede.getContext("2d");
+      pen.translate(-links, -boven);
+      const pad = maakGrenspad(kaartvenster.schermpunten);
+      pen.save();
+      pen.clip(pad);
+      pen.drawImage(foto, ...kaartvenster.fotoVlak);
+      pen.restore();
+      pen.strokeStyle = "#ff3333";
+      pen.lineWidth = 1.5;
+      pen.stroke(pad);
+
+      const voorvertoning = canvas.getContext("2d");
+      voorvertoning.fillStyle = "#000000";
+      voorvertoning.fillRect(0, 0, canvas.width, canvas.height);
+      voorvertoning.drawImage(uitsnede, links, boven);
+      return uitsnede;
+    }
+
+    function downloadKaart() {
+      if (!kaartUitsnede) return;
+      const uitsnede = kaartUitsnede;
+      const formaat = downloadformaat.value;
+      const bestandstype = `image/${formaat}`;
+      let afbeelding = uitsnede;
+
+      if (formaat === "jpeg") {
+        afbeelding = document.createElement("canvas");
+        afbeelding.width = uitsnede.width;
+        afbeelding.height = uitsnede.height;
+        const pen = afbeelding.getContext("2d");
+        pen.fillStyle = "#000000";
+        pen.fillRect(0, 0, afbeelding.width, afbeelding.height);
+        pen.drawImage(uitsnede, 0, 0);
+      }
+
+      afbeelding.toBlob(bestand => {
+        if (bestand?.type !== bestandstype) {
+          if (kaartUitsnede === uitsnede) {
+            resultaat.textContent = "Dit formaat kon niet worden opgeslagen. Kies een ander bestandsformaat.";
+          }
+          return;
+        }
+
+        const downloadlink = document.createElement("a");
+        downloadlink.hidden = true;
+        downloadlink.href = URL.createObjectURL(bestand);
+        downloadlink.download = `veldkaart-pdok.${formaat}`;
+        document.body.append(downloadlink);
+        downloadlink.click();
+        downloadlink.remove();
+        setTimeout(() => URL.revokeObjectURL(downloadlink.href), 1000);
+        if (kaartUitsnede === uitsnede) resultaat.textContent = "";
+      }, bestandstype);
+    }
+
+    const formulier = document.querySelector("#hoekpunt-formulier");
+    const velden = document.querySelector("#hoekpunten");
+    const sjabloon = document.querySelector("#hoekpunt-sjabloon");
+    const toevoegknop = document.querySelector("#voeg-hoekpunt-toe");
+    const verwijderknop = document.querySelector("#verwijder-hoekpunt");
+    const rechthoekknop = document.querySelector("#willekeurige-rechthoek");
+    const pijltjes = document.querySelector("#verplaats-pijltjes");
+    const resultaat = document.querySelector("#resultaat");
+    const canvas = document.querySelector("#grens");
+    const kaartvergelijking = document.querySelector("#kaartvergelijking");
+    const openstreetmapVenster = document.querySelector("#openstreetmap-venster");
+    const openstreetmapWerkvlak = document.querySelector("#openstreetmap-werkvlak");
+    const openstreetmapMasker = document.querySelector("#openstreetmap-masker");
+    const openstreetmapKaart = document.querySelector("#openstreetmap-kaart");
+    const openstreetmapRand = document.querySelector("#openstreetmap-rand");
+    const kaartDownload = document.querySelector("#kaart-download");
+    const downloadformaat = document.querySelector("#downloadformaat");
+    const downloadknop = document.querySelector("#downloadkaart");
+    let kaartAanvraag;
+    let kaartUitsnede;
+
+    function wisVoorbeeld() {
+      kaartAanvraag?.abort();
+      kaartUitsnede = undefined;
+      canvas.hidden = true;
+      openstreetmapKaart.removeAttribute("src");
+      kaartvergelijking.hidden = true;
+      kaartDownload.hidden = true;
+      resultaat.textContent = "";
+    }
+
+    async function toonLuchtfoto(kaartvenster, signal) {
+      const [, , breedte, hoogte] = kaartvenster.fotoVlak;
+      resultaat.textContent = "Luchtfoto ophalen…";
+
+      try {
+        const foto = await haalLuchtfotoOp(kaartvenster.bbox, breedte, hoogte, signal);
+        try {
+          if (signal.aborted) return;
+          kaartUitsnede = tekenLuchtfoto(canvas, kaartvenster, foto);
+          kaartDownload.hidden = false;
+          resultaat.textContent = "";
+        } finally {
+          foto.close();
+        }
+      } catch {
+        if (!signal.aborted) {
+          resultaat.textContent = "De uitgeknipte luchtfoto kon niet worden geladen.";
+        }
+      }
+    }
+
+    function schaalOpenStreetMap() {
+      const schaal = openstreetmapVenster.clientWidth / openstreetmapRand.width;
+      openstreetmapWerkvlak.style.transform = "scale(" + schaal + ")";
+    }
+
+    function toonOpenStreetMap(kaartvenster) {
+      const { width: breedte, height: hoogte } = openstreetmapRand;
+      const { url, schaalcorrectie } = maakOpenStreetMapVenster(kaartvenster, breedte, hoogte);
+      const { schermpunten } = kaartvenster;
+      const hoekpunten = schermpunten.map(([x, y]) => x + "px " + y + "px");
+      openstreetmapMasker.style.clipPath = "polygon(" + hoekpunten.join(", ") + ")";
+      openstreetmapKaart.style.transform = "scale(" + schaalcorrectie + ")";
+      openstreetmapKaart.src = url.href;
+
+      const pen = openstreetmapRand.getContext("2d");
+      pen.clearRect(0, 0, breedte, hoogte);
+      pen.strokeStyle = "#ff3333";
+      pen.lineWidth = 1.5;
+      pen.stroke(maakGrenspad(schermpunten));
+      schaalOpenStreetMap();
+    }
+
+    function maakHoekpuntRij(nummer, waarde = "") {
+      const rij = sjabloon.content.firstElementChild.cloneNode(true);
+      const invoer = rij.querySelector("input");
+      invoer.id = `hoekpunt-${nummer}`;
+      invoer.value = waarde;
+
+      const label = rij.querySelector("label");
+      label.htmlFor = invoer.id;
+      label.textContent = `Hoekpunt ${nummer}`;
+      return rij;
+    }
+
+    function voegHoekpuntToe() {
+      const nummer = velden.childElementCount + 1;
+      const rij = maakHoekpuntRij(nummer);
+      velden.append(rij);
+      verwijderknop.disabled = false;
+      wisVoorbeeld();
+      rij.querySelector("input").focus();
+    }
+
+    function leesHoekpunten(invoervelden) {
+      return Array.from(invoervelden, (veld, index) => {
+        try {
+          return leesHoekpunt(veld.value);
+        } catch (fout) {
+          throw new Error(`Hoekpunt ${index + 1}. ${fout.message}`);
+        }
+      });
+    }
+
+    function vulWillekeurigeRechthoekIn() {
+      // Kleine gebieden rond deze stadscentra blijven binnen Nederland.
+      const stadscentra = [
+        [52.09, 5.12], // Utrecht
+        [53.22, 6.57], // Groningen
+        [51.44, 5.48], // Eindhoven
+        [51.98, 5.91], // Arnhem
+        [52.52, 6.09], // Zwolle
+        [51.56, 5.08], // Tilburg
+      ];
+      const stad = stadscentra[Math.floor(Math.random() * stadscentra.length)];
+      const [middenBreedte, middenLengte] = stad.map(graad => graad + (Math.random() - 0.5) * 0.02);
+
+      const noord = middenBreedte + 0.001;
+      const zuid = middenBreedte - 0.001;
+      const west = middenLengte - 0.002;
+      const oost = middenLengte + 0.002;
+      const punten = [[noord, west], [noord, oost], [zuid, oost], [zuid, west]];
+
+      const rijen = punten.map(([breedte, lengte], index) =>
+        maakHoekpuntRij(index + 1, `${breedte.toFixed(6)}, ${lengte.toFixed(6)}`)
+      );
+      velden.replaceChildren(...rijen);
+      verwijderknop.disabled = false;
+      wisVoorbeeld();
+    }
+
+    function verplaatsHoekpunten(noordMeter, oostMeter) {
+      const invoervelden = velden.querySelectorAll("input");
+      const punten = leesHoekpunten(invoervelden);
+      const gemiddeldeBreedtegraad = punten.reduce((som, [breedtegraad]) => som + breedtegraad, 0) / punten.length;
+      const meterPerGraad = 111_320;
+      const lengteFactor = Math.cos(gemiddeldeBreedtegraad * Math.PI / 180);
+      const verschilBreedtegraad = noordMeter / meterPerGraad;
+      const verschilLengtegraad = oostMeter / (meterPerGraad * lengteFactor);
+      const verplaatst = punten.map(([breedtegraad, lengtegraad]) => [
+        breedtegraad + verschilBreedtegraad,
+        lengtegraad + verschilLengtegraad,
+      ]);
+
+      if (verplaatst.some(([breedtegraad, lengtegraad]) => Math.abs(breedtegraad) > 90 || Math.abs(lengtegraad) > 180)) {
+        throw new Error("Een of meer hoekpunten vallen na het verplaatsen buiten het geldige bereik.");
+      }
+
+      invoervelden.forEach((veld, index) => {
+        veld.value = verplaatst[index].join(", ");
+      });
+      wisVoorbeeld();
+    }
+
+    downloadknop.addEventListener("click", downloadKaart);
+    toevoegknop.addEventListener("click", voegHoekpuntToe);
+    rechthoekknop.addEventListener("click", vulWillekeurigeRechthoekIn);
+    verwijderknop.addEventListener("click", () => {
+      velden.lastElementChild.remove();
+      verwijderknop.disabled = velden.childElementCount === 3;
+      if (verwijderknop.disabled) {
+        toevoegknop.focus();
+      }
+      wisVoorbeeld();
+    });
+    formulier.addEventListener("input", wisVoorbeeld);
+    new ResizeObserver(schaalOpenStreetMap).observe(openstreetmapVenster);
+    pijltjes.addEventListener("click", event => {
+      const knop = event.target.closest("button");
+      if (!knop) return;
+      const { noord = "0", oost = "0" } = knop.dataset;
+      try {
+        verplaatsHoekpunten(Number(noord), Number(oost));
+      } catch (fout) {
+        resultaat.textContent = fout.message;
+      }
+    });
+
+    formulier.addEventListener("submit", event => {
+      event.preventDefault();
+      wisVoorbeeld();
+      try {
+        const hoekpunten = leesHoekpunten(velden.querySelectorAll("input"));
+        const uniekePunten = new Set(hoekpunten.map(punt => punt.join(",")));
+        if (uniekePunten.size !== hoekpunten.length) {
+          throw new Error("Gebruik elk hoekpunt één keer. De laatste rand sluit automatisch aan op het eerste punt.");
+        }
+
+        const kaartvenster = berekenKaartvenster(hoekpunten, canvas.width, canvas.height);
+        controleerGrens(kaartvenster.schermpunten);
+        tekenGrens(canvas, kaartvenster.schermpunten);
+        canvas.hidden = false;
+        kaartvergelijking.hidden = false;
+        kaartAanvraag = new AbortController();
+        toonLuchtfoto(kaartvenster, kaartAanvraag.signal);
+        toonOpenStreetMap(kaartvenster);
+      } catch (fout) {
+        resultaat.textContent = fout.message;
+      }
+    });
+  </script>
+</body>
+</html>
