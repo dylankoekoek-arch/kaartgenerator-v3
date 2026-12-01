@@ -44,6 +44,25 @@
             </button>
             <button id="wis-hoekpunten" type="button">Wis hoekpunten</button>
           </div>
+          <div class="acties raster-instellingen">
+            <label>
+              <input id="raster-aan" type="checkbox" />
+              Raster tonen
+            </label>
+            <label>
+              Vakgrootte (m)
+              <input
+                id="raster-vakgrootte"
+                type="number"
+                min="0"
+                step="any"
+                value="25"
+                aria-describedby="raster-status"
+                disabled
+              />
+            </label>
+          </div>
+          <p id="raster-status" role="status" hidden></p>
           <output id="resultaat"></output>
         </section>
         <form

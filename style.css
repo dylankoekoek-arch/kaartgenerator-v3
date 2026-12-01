@@ -152,10 +152,26 @@ canvas:not([hidden]) {
   border-radius: 0.4rem;
 }
 
-.kaart-formaat {
+.kaart-formaat,
+.raster-instellingen {
   margin-top: 0.75rem;
   align-items: center;
+}
+.kaart-formaat {
   justify-content: center;
+}
+.raster-instellingen label {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+#raster-vakgrootte {
+  box-sizing: border-box;
+  width: 5.5rem;
+}
+#raster-status {
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
 }
 .kaart-download {
   margin-top: 0.75rem;

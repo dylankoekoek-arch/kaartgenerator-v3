@@ -35,6 +35,8 @@ const pdokStraatkaart = {
   formaat: "image/png",
 };
 
+const halveWereldbreedte = 20_037_508.342789244;
+
 function naarWereldpunt([breedtegraad, lengtegraad]) {
   // Beide kaarten gebruiken Web Mercator. De hele wereld loopt van 0 tot 1.
   const begrensdeBreedtegraad = Math.min(
@@ -50,13 +52,19 @@ function naarWereldpunt([breedtegraad, lengtegraad]) {
 
 function wereldvakNaarMeters(west, noord, oost, zuid) {
   // WMS verwacht de grenzen in meters, in de volgorde west, zuid, oost, noord.
-  const wereldhelft = 20037508.342789244;
   return [
-    (2 * west - 1) * wereldhelft,
-    (1 - 2 * zuid) * wereldhelft,
-    (2 * oost - 1) * wereldhelft,
-    (1 - 2 * noord) * wereldhelft,
+    (2 * west - 1) * halveWereldbreedte,
+    (1 - 2 * zuid) * halveWereldbreedte,
+    (2 * oost - 1) * halveWereldbreedte,
+    (1 - 2 * noord) * halveWereldbreedte,
   ];
+}
+
+function berekenMetersPerPixel(schaal, noord, zuid) {
+  const middenY = (noord + zuid) / 2;
+  const breedtegraad = Math.atan(Math.sinh(Math.PI * (1 - 2 * middenY)));
+  // Corrigeer de Mercator-schaal met de breedtegraad midden in de uitsnede.
+  return (2 * halveWereldbreedte * Math.cos(breedtegraad)) / schaal;
 }
 
 function leesHoekpunt(regel) {
@@ -119,6 +127,7 @@ function berekenKaartvenster(punten, breedte, hoogte) {
     schermpunten,
     bbox: wereldvakNaarMeters(west, noord, oost, zuid),
     kaartvlak: [links, boven, gebiedBreedte * schaal, gebiedHoogte * schaal],
+    metersPerPixel: berekenMetersPerPixel(schaal, noord, zuid),
   };
 }
 
@@ -243,7 +252,36 @@ async function haalKaartOp(bron, kaartvenster, signal) {
   return createImageBitmap(await antwoord.blob());
 }
 
-function maakKaartUitsnede(kaartvenster, afbeelding) {
+// Een donkere rand houdt het raster ook op lichte kaarten zichtbaar.
+const rasterLijnstijlen = [
+  { breedte: 2, kleur: "rgba(23, 42, 33, 0.65)" },
+  { breedte: 1, kleur: "rgba(255, 255, 255, 0.9)" },
+];
+
+function maakRasterpad(kaartvlak, afstand) {
+  const [links, boven, breedte, hoogte] = kaartvlak;
+  const rechts = links + breedte;
+  const onder = boven + hoogte;
+  let pad = "";
+  for (let x = links + afstand; x < rechts; x += afstand) {
+    pad += `M ${x} ${boven} V ${onder} `;
+  }
+  for (let y = boven + afstand; y < onder; y += afstand) {
+    pad += `M ${links} ${y} H ${rechts} `;
+  }
+  return pad.trim();
+}
+
+function tekenRaster(pen, kaartvlak, afstand) {
+  const raster = new Path2D(maakRasterpad(kaartvlak, afstand));
+  for (const { breedte, kleur } of rasterLijnstijlen) {
+    pen.lineWidth = breedte;
+    pen.strokeStyle = kleur;
+    pen.stroke(raster);
+  }
+}
+
+function maakKaartUitsnede(kaartvenster, afbeelding, rasterafstand) {
   const [x, y, breedte, hoogte] = kaartvenster.kaartvlak;
   const links = Math.floor(x) - 1;
   const boven = Math.floor(y) - 1;
@@ -258,6 +296,9 @@ function maakKaartUitsnede(kaartvenster, afbeelding) {
   pen.save();
   pen.clip(pad);
   pen.drawImage(afbeelding, ...kaartvenster.kaartvlak);
+  if (rasterafstand) {
+    tekenRaster(pen, kaartvenster.kaartvlak, rasterafstand);
+  }
   pen.restore();
   pen.strokeStyle = "#ff3333";
   pen.lineWidth = 1.5;
@@ -265,8 +306,12 @@ function maakKaartUitsnede(kaartvenster, afbeelding) {
   return { uitsnede, links, boven };
 }
 
-function tekenKaart(canvas, kaartvenster, afbeelding) {
-  const { uitsnede, links, boven } = maakKaartUitsnede(kaartvenster, afbeelding);
+function tekenKaart(canvas, kaartvenster, afbeelding, rasterafstand) {
+  const { uitsnede, links, boven } = maakKaartUitsnede(
+    kaartvenster,
+    afbeelding,
+    rasterafstand,
+  );
   const voorvertoning = canvas.getContext("2d");
   voorvertoning.fillStyle = "#000000";
   voorvertoning.fillRect(0, 0, canvas.width, canvas.height);
@@ -345,6 +390,9 @@ const resultaat = document.querySelector("#resultaat");
 const luchtfotoCanvas = document.querySelector("#grens");
 const kaartvergelijking = document.querySelector("#kaartvergelijking");
 const downloadformaat = document.querySelector("#downloadformaat");
+const rasterSchakelaar = document.querySelector("#raster-aan");
+const rasterVakgrootte = document.querySelector("#raster-vakgrootte");
+const rasterStatus = document.querySelector("#raster-status");
 const kaarten = [
   {
     bron: pdokLuchtfoto,
@@ -353,6 +401,7 @@ const kaarten = [
     downloadknop: document.querySelector("#download-luchtfoto"),
     bestandsnaam: "veldkaart-pdok",
     bronvermelding: "© Beeldmateriaal Nederland via PDOK (CC BY 4.0)",
+    afbeelding: null,
     uitsnede: null,
   },
   {
@@ -362,23 +411,140 @@ const kaarten = [
     downloadknop: document.querySelector("#download-straatkaart"),
     bestandsnaam: "veldkaart-straatkaart",
     bronvermelding: "© Kadaster TOP10NL via PDOK (CC BY 4.0)",
+    afbeelding: null,
     uitsnede: null,
   },
 ];
 let kaartAanvraag;
+let getoondKaartvenster;
 let tekenkaart;
 let hoekpuntlaag;
+let tekenraster;
 
 function wisVoorbeeld() {
   // Een antwoord op oude coördinaten mag geen nieuwe uitsnede tonen.
   kaartAanvraag?.abort();
+  getoondKaartvenster = null;
   kaartvergelijking.hidden = true;
   resultaat.textContent = "";
   for (const kaart of kaarten) {
+    kaart.afbeelding?.close();
+    kaart.afbeelding = null;
     kaart.uitsnede = null;
     kaart.canvas.hidden = true;
     kaart.downloadknop.disabled = true;
     kaart.status.textContent = "";
+  }
+}
+
+function leesRasterinstelling(kaartvenster) {
+  if (!rasterSchakelaar.checked) return {};
+
+  const meters = rasterVakgrootte.valueAsNumber;
+  if (!Number.isFinite(meters) || meters <= 0) {
+    return { fout: "Vul een vakgrootte groter dan 0 meter in." };
+  }
+  if (!kaartvenster) return {};
+
+  const afstand = meters / kaartvenster.metersPerPixel;
+  if (afstand < 3) {
+    return {
+      fout: "De rasterlijnen liggen te dicht bij elkaar. Kies een groter vak.",
+    };
+  }
+  return { afstand };
+}
+
+function leesTekenpunten() {
+  if (!hoekpuntlaag) return [];
+  return hoekpuntlaag
+    .getLayers()
+    .filter((laag) => laag instanceof L.Marker)
+    .map((markering) => markering.getLatLng());
+}
+
+function berekenTekenvenster(punten) {
+  if (punten.length < 3) return null;
+
+  try {
+    const kaartvenster = berekenKaartvenster(
+      punten.map(({ lat, lng }) => [lat, lng]),
+      luchtfotoCanvas.width,
+      luchtfotoCanvas.height,
+    );
+    controleerGrens(kaartvenster.schermpunten);
+    return kaartvenster;
+  } catch {
+    // Bij een onvolledige of kruisende vorm is er nog geen uitsnede.
+    return null;
+  }
+}
+
+function tekenRasterSvg(svg, kaartvenster, afstand) {
+  const grens = kaartvenster.schermpunten.map((punt) => punt.join(",")).join(" ");
+  const rasterpad = maakRasterpad(kaartvenster.kaartvlak, afstand);
+  const lijnen = rasterLijnstijlen
+    .map(({ breedte, kleur }) => `
+      <path d="${rasterpad}" stroke="${kleur}" stroke-width="${breedte}"
+        vector-effect="non-scaling-stroke" />
+    `)
+    .join("");
+
+  svg.setAttribute("viewBox", kaartvenster.kaartvlak.join(" "));
+  svg.innerHTML = `
+    <clipPath id="tekenraster-grens"><polygon points="${grens}" /></clipPath>
+    <g clip-path="url(#tekenraster-grens)" fill="none">${lijnen}</g>
+  `;
+}
+
+function werkTekenrasterBij(punten, kaartvenster, afstand) {
+  if (!afstand || punten.length < 3) {
+    tekenraster?.remove();
+    tekenraster = null;
+    return;
+  }
+
+  const grenzen = L.latLngBounds(punten);
+  if (!tekenraster) {
+    const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+    svg.setAttribute("preserveAspectRatio", "none");
+    svg.setAttribute("aria-hidden", "true");
+    tekenraster = L.svgOverlay(svg, grenzen, {
+      className: "tekenkaart-raster",
+      interactive: false,
+      zIndex: 0,
+    }).addTo(tekenkaart).bringToBack();
+  }
+
+  tekenRasterSvg(tekenraster.getElement(), kaartvenster, afstand);
+  tekenraster.setBounds(grenzen);
+}
+
+function werkKaartbeeldBij(kaart, kaartvenster, afbeelding, raster) {
+  const uitsnede = tekenKaart(
+    kaart.canvas,
+    kaartvenster,
+    afbeelding,
+    raster.afstand,
+  );
+  kaart.uitsnede = raster.fout ? null : uitsnede;
+  kaart.downloadknop.disabled = Boolean(raster.fout);
+}
+
+function werkRasterBij() {
+  rasterVakgrootte.disabled = !rasterSchakelaar.checked;
+  const punten = rasterSchakelaar.checked ? leesTekenpunten() : [];
+  const kaartvenster = getoondKaartvenster ?? berekenTekenvenster(punten);
+  const raster = leesRasterinstelling(kaartvenster);
+  rasterStatus.textContent = raster.fout ?? "";
+  rasterStatus.hidden = !raster.fout;
+  rasterVakgrootte.setAttribute("aria-invalid", String(Boolean(raster.fout)));
+  werkTekenrasterBij(punten, kaartvenster, raster.afstand);
+
+  for (const kaart of kaarten) {
+    if (kaart.afbeelding) {
+      werkKaartbeeldBij(kaart, kaartvenster, kaart.afbeelding, raster);
+    }
   }
 }
 
@@ -435,6 +601,7 @@ function tekenHoekpuntenOpKaart(invoervelden, pasKaartAan) {
         // Werk de vorm bij zonder de markering tijdens het slepen te vervangen.
         invoer.value = formateerKaartpunt(markering.getLatLng());
         vorm?.setLatLngs(leesKaartpunten());
+        if (rasterSchakelaar.checked) werkRasterBij();
       },
     });
   }
@@ -463,6 +630,7 @@ function werkHoekpuntenBij(pasKaartAan = false) {
     invoervelden.length === 3 && invoervelden.every((veld) => !veld.value.trim());
   wisVoorbeeld();
   tekenHoekpuntenOpKaart(invoervelden, pasKaartAan);
+  werkRasterBij();
 }
 
 function formateerKaartpunt({ lat, lng }) {
@@ -539,15 +707,17 @@ async function toonKaart(kaart, kaartvenster, signal) {
   try {
     afbeelding = await haalKaartOp(kaart.bron, kaartvenster, signal);
     if (signal.aborted) return;
-    kaart.uitsnede = tekenKaart(kaart.canvas, kaartvenster, afbeelding);
-    kaart.downloadknop.disabled = false;
+    const raster = leesRasterinstelling(kaartvenster);
+    werkKaartbeeldBij(kaart, kaartvenster, afbeelding, raster);
+    // Bewaar het bronbeeld zodat een rasterwijziging geen nieuw verzoek doet.
+    kaart.afbeelding = afbeelding;
     kaart.status.textContent = "";
   } catch {
     if (!signal.aborted) {
       kaart.status.textContent = "Deze kaart kon niet worden geladen.";
     }
   } finally {
-    afbeelding?.close();
+    if (afbeelding !== kaart.afbeelding) afbeelding?.close();
   }
 }
 
@@ -702,6 +872,8 @@ function verwerkVerplaatspijl(event) {
 
 function toonKaartvergelijking(kaartvenster) {
   kaartvergelijking.hidden = false;
+  getoondKaartvenster = kaartvenster;
+  werkRasterBij();
   kaartAanvraag = new AbortController();
   for (const kaart of kaarten) {
     tekenGrens(kaart.canvas, kaartvenster.schermpunten);
@@ -733,6 +905,8 @@ wisknop.addEventListener("click", wisHoekpunten);
 pijltjes.addEventListener("click", verwerkVerplaatspijl);
 formulier.addEventListener("input", () => werkHoekpuntenBij());
 formulier.addEventListener("submit", verwerkFormulier);
+rasterSchakelaar.addEventListener("change", werkRasterBij);
+rasterVakgrootte.addEventListener("input", werkRasterBij);
 for (const kaart of kaarten) {
   kaart.downloadknop.addEventListener("click", () => downloadKaart(kaart));
 }
