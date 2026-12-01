@@ -22,116 +22,126 @@
   <body>
     <main>
       <h1>Kaartgenerator v3</h1>
-      <section class="tekengebied" aria-labelledby="tekenkaart-titel">
-        <h2 id="tekenkaart-titel">Hoekpunten op de kaart</h2>
-        <p id="tekenkaart-uitleg">
-          Klik langs de rand om punten te plaatsen. Sleep een genummerd punt
-          om het te verplaatsen. Vanaf drie punten sluit de vorm vanzelf.
-        </p>
-        <div
-          id="tekenkaart"
-          role="region"
-          aria-label="Kaart om hoekpunten te plaatsen"
-          aria-describedby="tekenkaart-uitleg"
-          hidden
-        ></div>
-        <p id="tekenkaart-status" role="status" hidden></p>
-        <div class="acties">
-          <button type="submit" form="hoekpunt-formulier">Toon kaart</button>
-          <button id="verwijder-hoekpunt" type="button">
-            Laatste punt verwijderen
-          </button>
-          <button id="wis-hoekpunten" type="button">Wis hoekpunten</button>
-        </div>
-      </section>
-      <output id="resultaat"></output>
-      <p class="invoer-uitleg" id="invoer-uitleg">
-        Je kunt de coördinaten ook handmatig aanpassen. Gebruik het formaat
-        <strong>51.92, 4.48</strong> (breedtegraad, lengtegraad).
-      </p>
-      <form id="hoekpunt-formulier" aria-describedby="invoer-uitleg" novalidate>
-        <div id="hoekpunten">
-          <div class="hoekpunt">
-            <label for="hoekpunt-1">Hoekpunt 1</label>
-            <input
-              id="hoekpunt-1"
-              type="text"
-              value="51.94306344286699, 6.120524913289742"
-              required
-            />
-          </div>
-          <div class="hoekpunt">
-            <label for="hoekpunt-2">Hoekpunt 2</label>
-            <input
-              id="hoekpunt-2"
-              type="text"
-              value="51.94332361654491, 6.1192304275221705"
-              required
-            />
-          </div>
-          <div class="hoekpunt">
-            <label for="hoekpunt-3">Hoekpunt 3</label>
-            <input
-              id="hoekpunt-3"
-              type="text"
-              value="51.943168194542025, 6.118742265480438"
-              required
-            />
-          </div>
-          <div class="hoekpunt">
-            <label for="hoekpunt-4">Hoekpunt 4</label>
-            <input
-              id="hoekpunt-4"
-              type="text"
-              value="51.94280443881733, 6.119090952655697"
-              required
-            />
-          </div>
-          <div class="hoekpunt">
-            <label for="hoekpunt-5">Hoekpunt 5</label>
-            <input
-              id="hoekpunt-5"
-              type="text"
-              value="51.94294332771487, 6.119557657028737"
-              required
-            />
-          </div>
-          <div class="hoekpunt">
-            <label for="hoekpunt-6">Hoekpunt 6</label>
-            <input
-              id="hoekpunt-6"
-              type="text"
-              value="51.9428011319328, 6.120362319731566"
-              required
-            />
-          </div>
-        </div>
-        <div class="acties">
-          <button id="voeg-hoekpunt-toe" type="button">
-            Hoekpunt toevoegen
-          </button>
-          <button id="willekeurige-rechthoek" type="button">
-            Willekeurige rechthoek
-          </button>
-        </div>
-        <fieldset class="verplaatsing">
-          <legend>Verplaats alle hoekpunten (5 m per klik)</legend>
-          <div id="verplaats-pijltjes" class="pijltjes">
-            <button type="button" data-noord="5" aria-label="Naar het noorden">
-              ↑
+      <div class="kaartindeling">
+        <section class="tekengebied" aria-labelledby="tekenkaart-titel">
+          <h2 id="tekenkaart-titel">Hoekpunten op de kaart</h2>
+          <p id="tekenkaart-uitleg">
+            Klik langs de rand om punten te plaatsen. Sleep een genummerd punt
+            om het te verplaatsen. Vanaf drie punten sluit de vorm vanzelf.
+          </p>
+          <div
+            id="tekenkaart"
+            role="region"
+            aria-label="Kaart om hoekpunten te plaatsen"
+            aria-describedby="tekenkaart-uitleg"
+            hidden
+          ></div>
+          <p id="tekenkaart-status" role="status" hidden></p>
+          <div class="acties">
+            <button type="submit" form="hoekpunt-formulier">Toon kaart</button>
+            <button id="verwijder-hoekpunt" type="button">
+              Laatste punt verwijderen
             </button>
-            <button type="button" data-oost="-5" aria-label="Naar het westen">
-              ←
+            <button id="wis-hoekpunten" type="button">Wis hoekpunten</button>
+          </div>
+          <output id="resultaat"></output>
+        </section>
+        <form
+          id="hoekpunt-formulier"
+          aria-labelledby="hoekpunten-titel"
+          aria-describedby="invoer-uitleg"
+          novalidate
+        >
+          <div>
+            <h2 id="hoekpunten-titel">Hoekpunten</h2>
+            <p class="invoer-uitleg" id="invoer-uitleg">
+              Je kunt de coördinaten ook handmatig aanpassen. Gebruik het formaat
+              <strong>51.92, 4.48</strong> (breedtegraad, lengtegraad).
+            </p>
+          </div>
+          <div id="hoekpunten">
+            <div class="hoekpunt">
+              <label for="hoekpunt-1">Hoekpunt 1</label>
+              <input
+                id="hoekpunt-1"
+                type="text"
+                value="51.94306344286699, 6.120524913289742"
+                required
+              />
+            </div>
+            <div class="hoekpunt">
+              <label for="hoekpunt-2">Hoekpunt 2</label>
+              <input
+                id="hoekpunt-2"
+                type="text"
+                value="51.94332361654491, 6.1192304275221705"
+                required
+              />
+            </div>
+            <div class="hoekpunt">
+              <label for="hoekpunt-3">Hoekpunt 3</label>
+              <input
+                id="hoekpunt-3"
+                type="text"
+                value="51.943168194542025, 6.118742265480438"
+                required
+              />
+            </div>
+            <div class="hoekpunt">
+              <label for="hoekpunt-4">Hoekpunt 4</label>
+              <input
+                id="hoekpunt-4"
+                type="text"
+                value="51.94280443881733, 6.119090952655697"
+                required
+              />
+            </div>
+            <div class="hoekpunt">
+              <label for="hoekpunt-5">Hoekpunt 5</label>
+              <input
+                id="hoekpunt-5"
+                type="text"
+                value="51.94294332771487, 6.119557657028737"
+                required
+              />
+            </div>
+            <div class="hoekpunt">
+              <label for="hoekpunt-6">Hoekpunt 6</label>
+              <input
+                id="hoekpunt-6"
+                type="text"
+                value="51.9428011319328, 6.120362319731566"
+                required
+              />
+            </div>
+          </div>
+          <div class="acties">
+            <button id="voeg-hoekpunt-toe" type="button">
+              Hoekpunt toevoegen
             </button>
-            <button type="button" data-noord="-5" aria-label="Naar het zuiden">
-              ↓
-            </button>
-            <button type="button" data-oost="5" aria-label="Naar het oosten">
-              →
+            <button id="willekeurige-rechthoek" type="button">
+              Willekeurige rechthoek
             </button>
           </div>
-        </fieldset>
-      </form>
+          <fieldset class="verplaatsing">
+            <legend>Verplaats alle hoekpunten (5 m per klik)</legend>
+            <div id="verplaats-pijltjes" class="pijltjes">
+              <button type="button" data-noord="5" aria-label="Naar het noorden">
+                ↑
+              </button>
+              <button type="button" data-oost="-5" aria-label="Naar het westen">
+                ←
+              </button>
+              <button type="button" data-noord="-5" aria-label="Naar het zuiden">
+                ↓
+              </button>
+              <button type="button" data-oost="5" aria-label="Naar het oosten">
+                →
+              </button>
+            </div>
+          </fieldset>
+        </form>
+      </div>
       <section
         id="kaartvergelijking"
         aria-labelledby="vergelijking-titel"

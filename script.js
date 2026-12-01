@@ -439,9 +439,18 @@ function tekenHoekpuntenOpKaart(invoervelden, pasKaartAan) {
     });
   }
 
-  if (pasKaartAan && punten.length) {
-    tekenkaart.fitBounds(punten, { padding: [32, 32], maxZoom: 18 });
+  if (pasKaartAan) {
+    zoomNaarHoekpunten();
   }
+}
+
+function zoomNaarHoekpunten(alleenBuitenBeeld = false) {
+  const grens = hoekpuntlaag.getBounds();
+  if (!grens.isValid()) return;
+  if (alleenBuitenBeeld && tekenkaart.getBounds().pad(-0.08).contains(grens)) {
+    return;
+  }
+  tekenkaart.fitBounds(grens, { padding: [32, 32], maxZoom: 18, animate: false });
 }
 
 function haalHoekpuntveldenOp() {
@@ -488,8 +497,13 @@ function startTekenkaart() {
     doubleClickZoom: false,
     scrollWheelZoom: false,
   }).setView([52.15, 5.3], 8);
-  hoekpuntlaag = L.layerGroup().addTo(tekenkaart);
+  hoekpuntlaag = L.featureGroup().addTo(tekenkaart);
   tekenkaart.on("click", plaatsHoekpunt);
+  tekenkaart.on("resize", ({ oldSize, newSize }) => {
+    if (newSize.x < oldSize.x || newSize.y < oldSize.y) {
+      zoomNaarHoekpunten(true);
+    }
+  });
   werkHoekpuntenBij(true);
   voegAchtergrondkaartToe(status);
 }
@@ -687,7 +701,6 @@ function verwerkVerplaatspijl(event) {
 }
 
 function toonKaartvergelijking(kaartvenster) {
-  kaartvergelijking.closest("main").classList.add("brede-weergave");
   kaartvergelijking.hidden = false;
   kaartAanvraag = new AbortController();
   for (const kaart of kaarten) {

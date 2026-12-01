@@ -12,9 +12,10 @@ html {
 }
 
 main {
-  max-width: 30rem;
-  margin: 3rem auto;
-  padding: 1.5rem;
+  box-sizing: border-box;
+  width: min(74rem, calc(100% - 2rem));
+  margin: clamp(1rem, 3vw, 2.5rem) auto;
+  padding: clamp(1rem, 3vw, 2rem);
   background: white;
   border: 1px solid #cbd8cf;
   border-radius: 0.75rem;
@@ -23,10 +24,16 @@ main {
 h1 {
   margin-top: 0;
 }
-.tekengebied {
-  max-width: 30rem;
+.kaartindeling,
+.bronkaarten {
+  display: grid;
+  align-items: start;
+  gap: clamp(1.25rem, 3vw, 2rem);
 }
-.tekengebied h2 {
+.kaartindeling > * {
+  min-width: 0;
+}
+.kaartindeling h2 {
   margin: 0;
   font-size: 1.25rem;
 }
@@ -61,7 +68,7 @@ h1 {
   cursor: grabbing;
 }
 .invoer-uitleg {
-  margin-bottom: 0.75rem;
+  margin: 0.4rem 0 0;
 }
 form,
 #hoekpunten {
@@ -71,6 +78,9 @@ form,
 .hoekpunt {
   display: grid;
   gap: 0.35rem;
+}
+.hoekpunt input {
+  min-width: 0;
 }
 .acties {
   display: flex;
@@ -145,29 +155,22 @@ canvas:not([hidden]) {
 .kaart-formaat {
   margin-top: 0.75rem;
   align-items: center;
+  justify-content: center;
 }
 .kaart-download {
   margin-top: 0.75rem;
 }
 
 #kaartvergelijking {
-  margin-top: 1.25rem;
+  margin-top: 2rem;
+  border-top: 1px solid #cbd8cf;
+  padding-top: 1.5rem;
+  text-align: center;
 }
 #kaartvergelijking h2 {
   margin: 0;
 }
-main.brede-weergave {
-  box-sizing: border-box;
-  max-width: 64rem;
-  width: min(100%, 64rem);
-}
-main.brede-weergave form {
-  max-width: 30rem;
-}
 .bronkaarten {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 24rem), 1fr));
-  gap: 1rem;
   margin-top: 1rem;
 }
 .bronkaart {
@@ -178,7 +181,7 @@ main.brede-weergave form {
   font-weight: 600;
 }
 .bronkaart canvas:not([hidden]) {
-  margin-top: 0.25rem;
+  margin: 0.25rem auto 0;
 }
 .bronkaart p:empty {
   display: none;
@@ -188,11 +191,20 @@ main.brede-weergave form {
   font-size: 0.85rem;
 }
 
-@media (max-width: 34rem) {
-  main {
-    margin: 1rem;
+@media (min-width: 52rem) {
+  .kaartindeling,
+  .bronkaarten {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  main.brede-weergave {
-    width: auto;
+
+  #tekenkaart {
+    height: clamp(23rem, 55vh, 36rem);
+  }
+}
+
+@media (min-width: 64rem) {
+  .hoekpunt {
+    grid-template-columns: 6rem minmax(0, 1fr);
+    align-items: center;
   }
 }
