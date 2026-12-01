@@ -1,3 +1,3 @@
 # Kaartgenerator v3
 
-Voer GPS-hoekpunten in om een veldkaart te maken. Bekijk de uitsnede op OpenStreetMap en download de PDOK-luchtfoto als JPEG, PNG of WebP.
+Voer GPS-hoekpunten in om een veldkaart te maken. Download de uitsnede als luchtfoto of straatkaart in JPEG, PNG of WebP.

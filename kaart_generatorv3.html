@@ -61,8 +61,8 @@
       border-radius: 0.4rem;
     }
 
-    #kaart-download { margin-top: 0.75rem; align-items: center; }
-    #kaart-download[hidden] { display: none; }
+    .kaart-formaat { margin-top: 0.75rem; align-items: center; }
+    .kaart-download { margin-top: 0.75rem; }
 
     #kaartvergelijking { margin-top: 1.25rem; }
     #kaartvergelijking h2 { margin: 0; }
@@ -79,20 +79,6 @@
     .bronkaart canvas:not([hidden]) { margin-top: 0.25rem; }
     .bronkaart p:empty { display: none; }
     .bronkaart p { margin: 0.35rem 0 0; font-size: 0.85rem; }
-    .osm-venster {
-      position: relative;
-      overflow: hidden;
-      width: 100%;
-      max-width: 30rem;
-      aspect-ratio: 480 / 300;
-      margin-top: 0.25rem;
-      border-radius: 0.4rem;
-      background: #000;
-    }
-    .osm-werkvlak { position: absolute; width: 480px; height: 300px; transform-origin: top left; }
-    .osm-masker, .osm-masker iframe, .osm-werkvlak canvas { position: absolute; inset: 0; }
-    .osm-masker iframe { width: 100%; height: 100%; border: 0; pointer-events: none; }
-    .bronkaart .osm-werkvlak canvas:not([hidden]) { margin: 0; background: transparent; }
 
     @media (max-width: 34rem) {
       main { margin: 1rem; }
@@ -152,32 +138,28 @@
     <output id="resultaat"></output>
     <section id="kaartvergelijking" aria-labelledby="vergelijking-titel" hidden>
       <h2 id="vergelijking-titel">Uitgeknipte kaarten</h2>
+      <div class="acties kaart-formaat">
+        <label for="downloadformaat">Bestandsformaat</label>
+        <select id="downloadformaat">
+          <option value="jpeg">JPEG</option>
+          <option value="png">PNG</option>
+          <option value="webp">WebP</option>
+        </select>
+      </div>
       <div class="bronkaarten">
         <figure class="bronkaart">
           <figcaption>PDOK-zomerfoto · 25 cm</figcaption>
           <canvas id="grens" width="480" height="300" role="img" aria-label="Uitgeknipte PDOK-zomerfoto" hidden></canvas>
           <p>© <a href="https://www.beeldmateriaal.nl/dataroom">Beeldmateriaal Nederland</a> via PDOK (CC BY 4.0)</p>
-          <div id="kaart-download" class="acties" hidden>
-            <label for="downloadformaat">Bestandsformaat</label>
-            <select id="downloadformaat">
-              <option value="png">PNG</option>
-              <option value="jpeg">JPEG</option>
-              <option value="webp">WebP</option>
-            </select>
-            <button id="downloadkaart" type="button">Download zomerfoto</button>
-          </div>
+          <p id="luchtfoto-status" role="status"></p>
+          <button id="download-luchtfoto" class="kaart-download" type="button" disabled>Download luchtfoto</button>
         </figure>
         <figure class="bronkaart">
-          <figcaption>OpenStreetMap</figcaption>
-          <div id="openstreetmap-venster" class="osm-venster" role="img" aria-label="Uitgeknipte OpenStreetMap-kaart">
-            <div id="openstreetmap-werkvlak" class="osm-werkvlak" aria-hidden="true">
-              <div id="openstreetmap-masker" class="osm-masker">
-                <iframe id="openstreetmap-kaart" title="OpenStreetMap-standaardkaart" tabindex="-1"></iframe>
-              </div>
-              <canvas id="openstreetmap-rand" width="480" height="300"></canvas>
-            </div>
-          </div>
-          <p>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap-bijdragers</a></p>
+          <figcaption>Straatkaart · PDOK TOP10NL</figcaption>
+          <canvas id="straatkaart" width="480" height="300" role="img" aria-label="Uitgeknipte PDOK-straatkaart" hidden></canvas>
+          <p>© <a href="https://api.pdok.nl/kadaster/brt-top10nl/ogc/v1?f=html">Kadaster TOP10NL</a> via PDOK (CC BY 4.0)</p>
+          <p id="straatkaart-status" role="status"></p>
+          <button id="download-straatkaart" class="kaart-download" type="button" disabled>Download straatkaart</button>
         </figure>
       </div>
     </section>
@@ -214,8 +196,14 @@
       formaat: "image/jpeg",
     };
 
+    const pdokStraatkaart = {
+      dienst: "https://service.pdok.nl/kadaster/brt-top10nl/wms/v1_0",
+      laag: "top10nl",
+      formaat: "image/png",
+    };
+
     function naarWereldpunt([breedtegraad, lengtegraad]) {
-      // OpenStreetMap gebruikt Web Mercator. De hele wereld loopt van 0 tot 1.
+      // Beide kaarten gebruiken Web Mercator. De hele wereld loopt van 0 tot 1.
       const begrensdeBreedtegraad = Math.min(85.05112878, Math.max(-85.05112878, breedtegraad));
       const radialen = begrensdeBreedtegraad * Math.PI / 180;
       return [(lengtegraad + 180) / 360, (1 - Math.asinh(Math.tan(radialen)) / Math.PI) / 2];
@@ -229,27 +217,6 @@
         (2 * oost - 1) * wereldhelft,
         (1 - 2 * noord) * wereldhelft,
       ];
-    }
-
-    function maakOpenStreetMapVenster(kaartvenster, breedte, hoogte) {
-      const { midden: [middenX, middenY], schaal } = kaartvenster;
-      const zoom = Math.max(0, Math.min(22, Math.floor(Math.log2(schaal / 512))));
-      const tegelSchaal = 512 * 2 ** zoom;
-      // De standaardinvoegkaart rondt de zoom af. Een iets kleiner venster
-      // selecteert het berekende gehele zoomniveau zonder randeffecten.
-      const afstandX = 0.44 * breedte / tegelSchaal;
-      const afstandY = 0.44 * hoogte / tegelSchaal;
-      const lengtegraad = x => x * 360 - 180;
-      const breedtegraad = y => Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180 / Math.PI;
-      const bbox = [
-        lengtegraad(middenX - afstandX),
-        breedtegraad(middenY + afstandY),
-        lengtegraad(middenX + afstandX),
-        breedtegraad(middenY - afstandY),
-      ];
-      const url = new URL("https://www.openstreetmap.org/export/embed.html");
-      url.search = new URLSearchParams({ bbox: bbox.join(","), layer: "mapnik", theme: "light" });
-      return { url, schaalcorrectie: schaal / tegelSchaal };
     }
 
     function leesHoekpunt(regel) {
@@ -302,9 +269,7 @@
       return {
         schermpunten,
         bbox: wereldvakNaarMeters(west, noord, oost, zuid),
-        fotoVlak: [links, boven, gebiedBreedte * schaal, gebiedHoogte * schaal],
-        midden: [(west + oost) / 2, (noord + zuid) / 2],
-        schaal,
+        kaartvlak: [links, boven, gebiedBreedte * schaal, gebiedHoogte * schaal],
       };
     }
 
@@ -388,23 +353,24 @@
       });
     }
 
-    async function haalLuchtfotoOp(bbox, breedte, hoogte, signal) {
+    async function haalKaartOp(bron, kaartvenster, signal) {
+      const [, , breedte, hoogte] = kaartvenster.kaartvlak;
       const aanvraag = maakWmsAanvraag({
-        ...pdokLuchtfoto,
-        bbox,
+        ...bron,
+        bbox: kaartvenster.bbox,
         breedte,
         hoogte,
         projectie: "EPSG:3857",
       });
       const antwoord = await fetch(aanvraag, { signal });
-      if (!antwoord.ok || !antwoord.headers.get("Content-Type")?.startsWith("image/jpeg")) {
-        throw new Error("PDOK heeft geen JPEG teruggestuurd.");
+      if (!antwoord.ok || !antwoord.headers.get("Content-Type")?.startsWith(bron.formaat)) {
+        throw new Error("PDOK heeft geen kaartafbeelding teruggestuurd.");
       }
       return createImageBitmap(await antwoord.blob());
     }
 
-    function tekenLuchtfoto(canvas, kaartvenster, foto) {
-      const [x, y, breedte, hoogte] = kaartvenster.fotoVlak;
+    function tekenKaart(canvas, kaartvenster, afbeelding) {
+      const [x, y, breedte, hoogte] = kaartvenster.kaartvlak;
       const links = Math.floor(x) - 1;
       const boven = Math.floor(y) - 1;
       const uitsnede = document.createElement("canvas");
@@ -416,7 +382,7 @@
       const pad = maakGrenspad(kaartvenster.schermpunten);
       pen.save();
       pen.clip(pad);
-      pen.drawImage(foto, ...kaartvenster.fotoVlak);
+      pen.drawImage(afbeelding, ...kaartvenster.kaartvlak);
       pen.restore();
       pen.strokeStyle = "#ff3333";
       pen.lineWidth = 1.5;
@@ -429,41 +395,45 @@
       return uitsnede;
     }
 
-    function downloadKaart() {
-      if (!kaartUitsnede) return;
-      const uitsnede = kaartUitsnede;
+    function downloadKaart(kaart) {
+      const { uitsnede } = kaart;
+      if (!uitsnede) return;
       const formaat = downloadformaat.value;
       const bestandstype = `image/${formaat}`;
-      let afbeelding = uitsnede;
+      const afbeelding = document.createElement("canvas");
+      afbeelding.width = Math.max(uitsnede.width, 270);
+      afbeelding.height = uitsnede.height + 18;
+      const pen = afbeelding.getContext("2d");
 
       if (formaat === "jpeg") {
-        afbeelding = document.createElement("canvas");
-        afbeelding.width = uitsnede.width;
-        afbeelding.height = uitsnede.height;
-        const pen = afbeelding.getContext("2d");
         pen.fillStyle = "#000000";
         pen.fillRect(0, 0, afbeelding.width, afbeelding.height);
-        pen.drawImage(uitsnede, 0, 0);
       }
+      const links = Math.floor((afbeelding.width - uitsnede.width) / 2);
+      pen.drawImage(uitsnede, links, 0);
+      pen.fillStyle = "#ffffff";
+      pen.fillRect(0, uitsnede.height, afbeelding.width, 18);
+      pen.fillStyle = "#172a21";
+      pen.font = "10px system-ui";
+      pen.fillText(kaart.bronvermelding, 5, afbeelding.height - 5);
 
       afbeelding.toBlob(bestand => {
+        if (kaart.uitsnede !== uitsnede) return;
         if (bestand?.type !== bestandstype) {
-          if (kaartUitsnede === uitsnede) {
-            resultaat.textContent = "Dit formaat kon niet worden opgeslagen. Kies een ander bestandsformaat.";
-          }
+          kaart.status.textContent = "Dit formaat kon niet worden opgeslagen. Kies een ander bestandsformaat.";
           return;
         }
 
         const downloadlink = document.createElement("a");
         downloadlink.hidden = true;
         downloadlink.href = URL.createObjectURL(bestand);
-        downloadlink.download = `veldkaart-pdok.${formaat}`;
+        downloadlink.download = `${kaart.bestandsnaam}.${formaat}`;
         document.body.append(downloadlink);
         downloadlink.click();
         downloadlink.remove();
         setTimeout(() => URL.revokeObjectURL(downloadlink.href), 1000);
-        if (kaartUitsnede === uitsnede) resultaat.textContent = "";
-      }, bestandstype);
+        kaart.status.textContent = "";
+      }, bestandstype, 0.92);
     }
 
     const formulier = document.querySelector("#hoekpunt-formulier");
@@ -476,68 +446,59 @@
     const resultaat = document.querySelector("#resultaat");
     const canvas = document.querySelector("#grens");
     const kaartvergelijking = document.querySelector("#kaartvergelijking");
-    const openstreetmapVenster = document.querySelector("#openstreetmap-venster");
-    const openstreetmapWerkvlak = document.querySelector("#openstreetmap-werkvlak");
-    const openstreetmapMasker = document.querySelector("#openstreetmap-masker");
-    const openstreetmapKaart = document.querySelector("#openstreetmap-kaart");
-    const openstreetmapRand = document.querySelector("#openstreetmap-rand");
-    const kaartDownload = document.querySelector("#kaart-download");
     const downloadformaat = document.querySelector("#downloadformaat");
-    const downloadknop = document.querySelector("#downloadkaart");
+    const kaarten = [
+      {
+        bron: pdokLuchtfoto,
+        canvas,
+        status: document.querySelector("#luchtfoto-status"),
+        downloadknop: document.querySelector("#download-luchtfoto"),
+        bestandsnaam: "veldkaart-pdok",
+        bronvermelding: "© Beeldmateriaal Nederland via PDOK (CC BY 4.0)",
+        uitsnede: null,
+      },
+      {
+        bron: pdokStraatkaart,
+        canvas: document.querySelector("#straatkaart"),
+        status: document.querySelector("#straatkaart-status"),
+        downloadknop: document.querySelector("#download-straatkaart"),
+        bestandsnaam: "veldkaart-straatkaart",
+        bronvermelding: "© Kadaster TOP10NL via PDOK (CC BY 4.0)",
+        uitsnede: null,
+      },
+    ];
     let kaartAanvraag;
-    let kaartUitsnede;
 
     function wisVoorbeeld() {
       kaartAanvraag?.abort();
-      kaartUitsnede = undefined;
-      canvas.hidden = true;
-      openstreetmapKaart.removeAttribute("src");
       kaartvergelijking.hidden = true;
-      kaartDownload.hidden = true;
       resultaat.textContent = "";
-    }
-
-    async function toonLuchtfoto(kaartvenster, signal) {
-      const [, , breedte, hoogte] = kaartvenster.fotoVlak;
-      resultaat.textContent = "Luchtfoto ophalen…";
-
-      try {
-        const foto = await haalLuchtfotoOp(kaartvenster.bbox, breedte, hoogte, signal);
-        try {
-          if (signal.aborted) return;
-          kaartUitsnede = tekenLuchtfoto(canvas, kaartvenster, foto);
-          kaartDownload.hidden = false;
-          resultaat.textContent = "";
-        } finally {
-          foto.close();
-        }
-      } catch {
-        if (!signal.aborted) {
-          resultaat.textContent = "De uitgeknipte luchtfoto kon niet worden geladen.";
-        }
+      for (const kaart of kaarten) {
+        kaart.uitsnede = null;
+        kaart.canvas.hidden = true;
+        kaart.downloadknop.disabled = true;
+        kaart.status.textContent = "";
       }
     }
 
-    function schaalOpenStreetMap() {
-      const schaal = openstreetmapVenster.clientWidth / openstreetmapRand.width;
-      openstreetmapWerkvlak.style.transform = "scale(" + schaal + ")";
-    }
+    async function toonKaart(kaart, kaartvenster, signal) {
+      kaart.status.textContent = "Kaart ophalen…";
 
-    function toonOpenStreetMap(kaartvenster) {
-      const { width: breedte, height: hoogte } = openstreetmapRand;
-      const { url, schaalcorrectie } = maakOpenStreetMapVenster(kaartvenster, breedte, hoogte);
-      const { schermpunten } = kaartvenster;
-      const hoekpunten = schermpunten.map(([x, y]) => x + "px " + y + "px");
-      openstreetmapMasker.style.clipPath = "polygon(" + hoekpunten.join(", ") + ")";
-      openstreetmapKaart.style.transform = "scale(" + schaalcorrectie + ")";
-      openstreetmapKaart.src = url.href;
-
-      const pen = openstreetmapRand.getContext("2d");
-      pen.clearRect(0, 0, breedte, hoogte);
-      pen.strokeStyle = "#ff3333";
-      pen.lineWidth = 1.5;
-      pen.stroke(maakGrenspad(schermpunten));
-      schaalOpenStreetMap();
+      try {
+        const afbeelding = await haalKaartOp(kaart.bron, kaartvenster, signal);
+        try {
+          if (signal.aborted) return;
+          kaart.uitsnede = tekenKaart(kaart.canvas, kaartvenster, afbeelding);
+          kaart.downloadknop.disabled = false;
+          kaart.status.textContent = "";
+        } finally {
+          afbeelding.close();
+        }
+      } catch {
+        if (!signal.aborted) {
+          kaart.status.textContent = "Deze kaart kon niet worden geladen.";
+        }
+      }
     }
 
     function maakHoekpuntRij(nummer, waarde = "") {
@@ -621,8 +582,10 @@
       wisVoorbeeld();
     }
 
-    downloadknop.addEventListener("click", downloadKaart);
     toevoegknop.addEventListener("click", voegHoekpuntToe);
+    for (const kaart of kaarten) {
+      kaart.downloadknop.addEventListener("click", () => downloadKaart(kaart));
+    }
     rechthoekknop.addEventListener("click", vulWillekeurigeRechthoekIn);
     verwijderknop.addEventListener("click", () => {
       velden.lastElementChild.remove();
@@ -633,7 +596,6 @@
       wisVoorbeeld();
     });
     formulier.addEventListener("input", wisVoorbeeld);
-    new ResizeObserver(schaalOpenStreetMap).observe(openstreetmapVenster);
     pijltjes.addEventListener("click", event => {
       const knop = event.target.closest("button");
       if (!knop) return;
@@ -657,12 +619,13 @@
 
         const kaartvenster = berekenKaartvenster(hoekpunten, canvas.width, canvas.height);
         controleerGrens(kaartvenster.schermpunten);
-        tekenGrens(canvas, kaartvenster.schermpunten);
-        canvas.hidden = false;
         kaartvergelijking.hidden = false;
         kaartAanvraag = new AbortController();
-        toonLuchtfoto(kaartvenster, kaartAanvraag.signal);
-        toonOpenStreetMap(kaartvenster);
+        for (const kaart of kaarten) {
+          tekenGrens(kaart.canvas, kaartvenster.schermpunten);
+          kaart.canvas.hidden = false;
+          toonKaart(kaart, kaartvenster, kaartAanvraag.signal);
+        }
       } catch (fout) {
         resultaat.textContent = fout.message;
       }
