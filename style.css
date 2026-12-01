@@ -7,6 +7,10 @@ body {
     sans-serif;
 }
 
+html {
+  scrollbar-gutter: stable;
+}
+
 main {
   max-width: 30rem;
   margin: 3rem auto;
@@ -18,6 +22,43 @@ main {
 
 h1 {
   margin-top: 0;
+}
+.tekengebied {
+  max-width: 30rem;
+}
+.tekengebied h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+.tekengebied p {
+  margin: 0.4rem 0 0.75rem;
+}
+.tekengebied .acties {
+  margin-top: 0.75rem;
+}
+#tekenkaart {
+  height: clamp(17rem, 55vh, 23rem);
+  overflow: hidden;
+  border: 1px solid #617569;
+  border-radius: 0.4rem;
+  background: #edf5ef;
+}
+#tekenkaart.leaflet-container {
+  cursor: crosshair;
+}
+#tekenkaart .kaart-hoekpunt {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
+  border: 2px solid white;
+  border-radius: 50%;
+  background: #1c593c;
+  color: white;
+  cursor: grab;
+  font-weight: 700;
+}
+#tekenkaart .kaart-hoekpunt:active {
+  cursor: grabbing;
 }
 .invoer-uitleg {
   margin-bottom: 0.75rem;
@@ -115,12 +156,12 @@ canvas:not([hidden]) {
 #kaartvergelijking h2 {
   margin: 0;
 }
-main:has(#kaartvergelijking:not([hidden])) {
+main.brede-weergave {
   box-sizing: border-box;
   max-width: 64rem;
   width: min(100%, 64rem);
 }
-main:has(#kaartvergelijking:not([hidden])) form {
+main.brede-weergave form {
   max-width: 30rem;
 }
 .bronkaarten {
@@ -151,7 +192,7 @@ main:has(#kaartvergelijking:not([hidden])) form {
   main {
     margin: 1rem;
   }
-  main:has(#kaartvergelijking:not([hidden])) {
+  main.brede-weergave {
     width: auto;
   }
 }

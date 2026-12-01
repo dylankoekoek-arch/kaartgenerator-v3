@@ -4,16 +4,50 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Kaartgenerator v3</title>
+    <link
+      rel="stylesheet"
+      href="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.css"
+      integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
+      crossorigin="anonymous"
+    />
     <link rel="stylesheet" href="style.css" />
+    <script
+      src="https://cdn.jsdelivr.net/npm/leaflet@1.9.4/dist/leaflet.js"
+      integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
+      crossorigin="anonymous"
+      defer
+    ></script>
     <script src="script.js" defer></script>
   </head>
   <body>
     <main>
       <h1>Kaartgenerator v3</h1>
+      <section class="tekengebied" aria-labelledby="tekenkaart-titel">
+        <h2 id="tekenkaart-titel">Hoekpunten op de kaart</h2>
+        <p id="tekenkaart-uitleg">
+          Klik langs de rand om punten te plaatsen. Sleep een genummerd punt
+          om het te verplaatsen. Vanaf drie punten sluit de vorm vanzelf.
+        </p>
+        <div
+          id="tekenkaart"
+          role="region"
+          aria-label="Kaart om hoekpunten te plaatsen"
+          aria-describedby="tekenkaart-uitleg"
+          hidden
+        ></div>
+        <p id="tekenkaart-status" role="status" hidden></p>
+        <div class="acties">
+          <button type="submit" form="hoekpunt-formulier">Toon kaart</button>
+          <button id="verwijder-hoekpunt" type="button">
+            Laatste punt verwijderen
+          </button>
+          <button id="wis-hoekpunten" type="button">Wis hoekpunten</button>
+        </div>
+      </section>
+      <output id="resultaat"></output>
       <p class="invoer-uitleg" id="invoer-uitleg">
-        Voer de hoekpunten in zoals je ze tegenkomt als je langs de rand loopt.
-        Gebruik per punt het formaat <strong>51.92, 4.48</strong> (breedtegraad,
-        lengtegraad).
+        Je kunt de coördinaten ook handmatig aanpassen. Gebruik het formaat
+        <strong>51.92, 4.48</strong> (breedtegraad, lengtegraad).
       </p>
       <form id="hoekpunt-formulier" aria-describedby="invoer-uitleg" novalidate>
         <div id="hoekpunten">
@@ -76,9 +110,6 @@
           <button id="voeg-hoekpunt-toe" type="button">
             Hoekpunt toevoegen
           </button>
-          <button id="verwijder-hoekpunt" type="button">
-            Laatste punt verwijderen
-          </button>
           <button id="willekeurige-rechthoek" type="button">
             Willekeurige rechthoek
           </button>
@@ -100,11 +131,7 @@
             </button>
           </div>
         </fieldset>
-        <div class="acties">
-          <button type="submit">Toon kaart</button>
-        </div>
       </form>
-      <output id="resultaat"></output>
       <section
         id="kaartvergelijking"
         aria-labelledby="vergelijking-titel"
