@@ -1,3 +1,4 @@
-# Kaartgenerator v3
+# Kaartgenerator en display
 
-Voer GPS-hoekpunten in om een veldkaart te maken. Download de uitsnede als luchtfoto of straatkaart in JPEG, PNG of WebP.
+- [Kaartgenerator](kaartgenerator/) maakt een luchtfoto of straatkaart van een gebied dat je zelf tekent.
+- [Kaartdisplay](kaartdisplay/) bevat de Arduino-sketch en de aansluit- en uploadinstructies voor de XIAO ESP32-S3.

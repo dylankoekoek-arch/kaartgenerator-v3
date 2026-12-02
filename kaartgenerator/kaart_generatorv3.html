@@ -17,6 +17,7 @@
       crossorigin="anonymous"
       defer
     ></script>
+    <script src="kaart-export.js" defer></script>
     <script src="script.js" defer></script>
   </head>
   <body>
@@ -167,14 +168,6 @@
         hidden
       >
         <h2 id="vergelijking-titel">Uitgeknipte kaarten</h2>
-        <div class="acties kaart-formaat">
-          <label for="downloadformaat">Bestandsformaat</label>
-          <select id="downloadformaat">
-            <option value="jpeg">JPEG</option>
-            <option value="png">PNG</option>
-            <option value="webp">WebP</option>
-          </select>
-        </div>
         <div class="bronkaarten">
           <figure class="bronkaart">
             <figcaption>PDOK-zomerfoto · 25 cm</figcaption>
@@ -194,14 +187,19 @@
               via PDOK (CC BY 4.0)
             </p>
             <p id="luchtfoto-status" role="status"></p>
-            <button
-              id="download-luchtfoto"
-              class="kaart-download"
-              type="button"
-              disabled
-            >
-              Download luchtfoto
-            </button>
+            <div class="acties kaart-formaat">
+              <label for="luchtfoto-formaat">Bestandsformaat</label>
+              <select id="luchtfoto-formaat" aria-label="Bestandsformaat luchtfoto">
+                <option value="jpeg">JPEG</option>
+                <option value="png">PNG</option>
+                <option value="webp">WebP</option>
+                <option value="bmp">BMP</option>
+                <option value="bin">RGB565 (.bin)</option>
+              </select>
+              <button id="download-luchtfoto" class="kaart-download" type="button" disabled>
+                Download luchtfoto
+              </button>
+            </div>
           </figure>
           <figure class="bronkaart">
             <figcaption>Straatkaart · PDOK TOP10NL</figcaption>
@@ -221,14 +219,19 @@
               via PDOK (CC BY 4.0)
             </p>
             <p id="straatkaart-status" role="status"></p>
-            <button
-              id="download-straatkaart"
-              class="kaart-download"
-              type="button"
-              disabled
-            >
-              Download straatkaart
-            </button>
+            <div class="acties kaart-formaat">
+              <label for="straatkaart-formaat">Bestandsformaat</label>
+              <select id="straatkaart-formaat" aria-label="Bestandsformaat straatkaart">
+                <option value="jpeg">JPEG</option>
+                <option value="png">PNG</option>
+                <option value="webp">WebP</option>
+                <option value="svg">SVG</option>
+              </select>
+              <button id="download-straatkaart" class="kaart-download" type="button" disabled>
+                Download straatkaart
+              </button>
+            </div>
+            <p id="straatkaart-export-status" role="status"></p>
           </figure>
         </div>
       </section>
