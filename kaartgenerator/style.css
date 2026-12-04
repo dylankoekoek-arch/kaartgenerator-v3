@@ -160,7 +160,8 @@ canvas:not([hidden]) {
 .kaart-formaat {
   justify-content: center;
 }
-.raster-instellingen label {
+.raster-instellingen label,
+.raster-transparantie {
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
@@ -168,6 +169,19 @@ canvas:not([hidden]) {
 #raster-vakgrootte {
   box-sizing: border-box;
   width: 5.5rem;
+}
+#raster-kleur {
+  width: 2.5rem;
+  height: 2rem;
+  padding: 0.125rem;
+}
+#raster-transparantie {
+  width: 7rem;
+}
+#raster-percentage {
+  min-width: 4ch;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
 }
 #raster-status {
   margin: 0.5rem 0 0;
@@ -181,6 +195,10 @@ canvas:not([hidden]) {
 }
 #kaartvergelijking h2 {
   margin: 0;
+}
+#kaartresolutie-uitleg {
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
 }
 .bronkaarten {
   margin-top: 1rem;
@@ -215,6 +233,10 @@ canvas:not([hidden]) {
 }
 
 @media (min-width: 64rem) {
+  .bronkaarten {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
   .hoekpunt {
     grid-template-columns: 6rem minmax(0, 1fr);
     align-items: center;

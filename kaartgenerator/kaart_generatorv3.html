@@ -62,6 +62,23 @@
                 disabled
               />
             </label>
+            <label>
+              Rasterkleur
+              <input id="raster-kleur" type="color" value="#ffffff" disabled />
+            </label>
+            <span class="raster-transparantie">
+              <label for="raster-transparantie">Transparantie</label>
+              <input
+                id="raster-transparantie"
+                type="range"
+                min="0"
+                max="100"
+                value="10"
+                aria-valuetext="10%"
+                disabled
+              />
+              <output id="raster-percentage" for="raster-transparantie" aria-hidden="true">10%</output>
+            </span>
           </div>
           <p id="raster-status" role="status" hidden></p>
           <output id="resultaat"></output>
@@ -168,9 +185,20 @@
         hidden
       >
         <h2 id="vergelijking-titel">Uitgeknipte kaarten</h2>
+        <div class="acties kaart-formaat">
+          <label for="kaartresolutie">Bestandsresolutie</label>
+          <select id="kaartresolutie" aria-describedby="kaartresolutie-uitleg">
+            <option value="320x240">320 × 240 pixels (1×)</option>
+            <option value="640x480">640 × 480 pixels (2×)</option>
+            <option value="1280x960">1280 × 960 pixels (4×)</option>
+            <option value="2560x1920">2560 × 1920 pixels (8×)</option>
+            <option value="5120x3840">5120 × 3840 pixels (16×)</option>
+          </select>
+        </div>
+        <p id="kaartresolutie-uitleg">De factor geldt voor de breedte en hoogte ten opzichte van 320 × 240. SVG schaalt onafhankelijk.</p>
         <div class="bronkaarten">
           <figure class="bronkaart">
-            <figcaption>PDOK-zomerfoto · 25 cm</figcaption>
+            <figcaption>PDOK-zomerfoto</figcaption>
             <canvas
               id="grens"
               width="480"
@@ -189,7 +217,7 @@
             <p id="luchtfoto-status" role="status"></p>
             <div class="acties kaart-formaat">
               <label for="luchtfoto-formaat">Bestandsformaat</label>
-              <select id="luchtfoto-formaat" aria-label="Bestandsformaat luchtfoto">
+              <select id="luchtfoto-formaat" aria-label="Bestandsformaat zomerfoto">
                 <option value="jpeg">JPEG</option>
                 <option value="png">PNG</option>
                 <option value="webp">WebP</option>
@@ -197,7 +225,39 @@
                 <option value="bin">RGB565 (.bin)</option>
               </select>
               <button id="download-luchtfoto" class="kaart-download" type="button" disabled>
-                Download luchtfoto
+                Download zomerfoto
+              </button>
+            </div>
+          </figure>
+          <figure class="bronkaart">
+            <figcaption>PDOK-winterfoto</figcaption>
+            <canvas
+              id="winterluchtfoto"
+              width="480"
+              height="300"
+              role="img"
+              aria-label="Uitgeknipte PDOK-winterfoto"
+              hidden
+            ></canvas>
+            <p>
+              ©
+              <a href="https://www.beeldmateriaal.nl/dataroom"
+                >Beeldmateriaal Nederland</a
+              >
+              via PDOK (CC BY 4.0)
+            </p>
+            <p id="winterluchtfoto-status" role="status"></p>
+            <div class="acties kaart-formaat">
+              <label for="winterluchtfoto-formaat">Bestandsformaat</label>
+              <select id="winterluchtfoto-formaat" aria-label="Bestandsformaat winterfoto">
+                <option value="jpeg">JPEG</option>
+                <option value="png">PNG</option>
+                <option value="webp">WebP</option>
+                <option value="bmp">BMP</option>
+                <option value="bin">RGB565 (.bin)</option>
+              </select>
+              <button id="download-winterluchtfoto" class="kaart-download" type="button" disabled>
+                Download winterfoto
               </button>
             </div>
           </figure>

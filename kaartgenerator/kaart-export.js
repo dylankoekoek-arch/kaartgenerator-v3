@@ -140,16 +140,16 @@ function tekenSvgLaag(laag, naarPunt) {
     stroke="${laag.lijn ?? "none"}" stroke-width="1">${paden.join("")}</g>`;
 }
 
-function maakRasterSvgPaden(kaartvlak, afstand) {
-  if (!afstand) return "";
-  const pad = maakRasterpad(kaartvlak, afstand);
-  return rasterLijnstijlen.map(({ breedte, kleur }) =>
-    `<path d="${pad}" stroke="${kleur}" stroke-width="${breedte}"
+function maakRasterSvgPaden(kaartvlak, raster) {
+  if (!raster.afstand) return "";
+  const pad = maakRasterpad(kaartvlak, raster.afstand);
+  return rasterLijnstijlen(raster).map(({ breedte, kleur, dekking }) =>
+    `<path d="${pad}" stroke="${kleur}" stroke-opacity="${dekking}" stroke-width="${breedte}"
       vector-effect="non-scaling-stroke"/>`,
   ).join("");
 }
 
-function maakStraatkaartSvg(kaartvenster, lagen, rasterafstand, bronvermelding) {
+function maakStraatkaartSvg(kaartvenster, lagen, raster, bronvermelding) {
   const { kaartvlak, schermpunten } = kaartvenster;
   const [links, boven, breedte, hoogte] = kaartvlak;
   const uitvoerbreedte = Math.max(270, Math.ceil(breedte + 4));
@@ -169,7 +169,7 @@ function maakStraatkaartSvg(kaartvenster, lagen, rasterafstand, bronvermelding) 
     <g clip-path="url(#veldgrens)">
       <rect x="${links}" y="${boven}" width="${breedte}" height="${hoogte}" fill="#f2efe9"/>
       ${kaartlagen}
-      <g id="raster" fill="none">${maakRasterSvgPaden(kaartvlak, rasterafstand)}</g>
+      <g id="raster" fill="none">${maakRasterSvgPaden(kaartvlak, raster)}</g>
     </g>
     <polygon points="${punten}" fill="none" stroke="#ff3333" stroke-width="1.5"/>
     <rect x="${x}" y="${y + kaarthoogte}" width="${uitvoerbreedte}" height="18" fill="#ffffff"/>
