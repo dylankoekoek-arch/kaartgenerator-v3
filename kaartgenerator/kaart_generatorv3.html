@@ -17,6 +17,12 @@
       crossorigin="anonymous"
       defer
     ></script>
+    <script
+      src="https://cdn.jsdelivr.net/npm/proj4@2.22.0/dist/proj4.js"
+      integrity="sha384-RCBbAm8IhfOOoFV7vqUhspSb+BCSvVSd84WJpv5VMq4rNiXJ88VMHtndxQntlbnd"
+      crossorigin="anonymous"
+      defer
+    ></script>
     <script src="kaart-export.js" defer></script>
     <script src="script.js" defer></script>
   </head>
@@ -38,6 +44,7 @@
             hidden
           ></div>
           <p id="tekenkaart-status" role="status" hidden></p>
+          <p>Geschatte oppervlakte <strong><output id="oppervlakte">—</output></strong></p>
           <div class="acties">
             <button type="submit" form="hoekpunt-formulier">Toon kaart</button>
             <button id="verwijder-hoekpunt" type="button">
@@ -48,7 +55,7 @@
           <div class="acties raster-instellingen">
             <label>
               <input id="raster-aan" type="checkbox" />
-              Raster tonen
+              Coördinatenraster tonen
             </label>
             <label>
               Vakgrootte (m)
@@ -57,7 +64,7 @@
                 type="number"
                 min="0"
                 step="any"
-                value="25"
+                value="1000"
                 aria-describedby="raster-status"
                 disabled
               />
@@ -218,6 +225,7 @@
             <div class="acties kaart-formaat">
               <label for="luchtfoto-formaat">Bestandsformaat</label>
               <select id="luchtfoto-formaat" aria-label="Bestandsformaat zomerfoto">
+                <option value="esp32-jpeg">JPEG voor ESP32</option>
                 <option value="jpeg">JPEG</option>
                 <option value="png">PNG</option>
                 <option value="webp">WebP</option>
@@ -250,6 +258,7 @@
             <div class="acties kaart-formaat">
               <label for="winterluchtfoto-formaat">Bestandsformaat</label>
               <select id="winterluchtfoto-formaat" aria-label="Bestandsformaat winterfoto">
+                <option value="esp32-jpeg">JPEG voor ESP32</option>
                 <option value="jpeg">JPEG</option>
                 <option value="png">PNG</option>
                 <option value="webp">WebP</option>
@@ -282,6 +291,7 @@
             <div class="acties kaart-formaat">
               <label for="straatkaart-formaat">Bestandsformaat</label>
               <select id="straatkaart-formaat" aria-label="Bestandsformaat straatkaart">
+                <option value="esp32-jpeg">JPEG voor ESP32</option>
                 <option value="jpeg">JPEG</option>
                 <option value="png">PNG</option>
                 <option value="webp">WebP</option>

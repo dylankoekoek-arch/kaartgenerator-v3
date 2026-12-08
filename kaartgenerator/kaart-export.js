@@ -1,3 +1,32 @@
+async function voegRdRasterGegevensToe(jpeg, { kaartvlak, bbox }) {
+  const [west, zuid, oost, noord] = bbox;
+  const breedteMm = Math.round((oost - west) * 1000);
+  const hoogteMm = Math.round((noord - zuid) * 1000);
+  if (!(breedteMm > 0 && breedteMm <= 0xffffffff && hoogteMm > 0 && hoogteMm <= 0xffffffff)) {
+    throw new RangeError("De RD-afmetingen passen niet in de ESP32-export.");
+  }
+
+  // APP15 bevat pixelgrenzen (4 × uint16) en RD-afmetingen in mm (2 × uint32).
+  const segment = new Uint8Array(28);
+  segment.set([0xff, 0xef, 0, segment.length - 2]);
+  segment.set(new TextEncoder().encode("RDGRID1\0"), 4);
+  const gegevens = new DataView(segment.buffer);
+  kaartvlak.forEach((waarde, index) => gegevens.setUint16(12 + index * 2, waarde));
+  gegevens.setUint32(20, breedteMm);
+  gegevens.setUint32(24, hoogteMm);
+  const kop = new DataView(await jpeg.slice(0, 6).arrayBuffer());
+  if (kop.byteLength < 6 || kop.getUint16(0) !== 0xffd8) {
+    throw new Error("Onleesbare JPEG-kop.");
+  }
+  // Houd een eventueel JFIF- of Exif-blok op zijn oorspronkelijke eerste plek.
+  const eersteMarker = kop.getUint16(2);
+  const positie = eersteMarker === 0xffe0 || eersteMarker === 0xffe1
+    ? 4 + kop.getUint16(4)
+    : 2;
+  if (positie > jpeg.size) throw new Error("Onleesbare JPEG-kop.");
+  return new Blob([jpeg.slice(0, positie), segment, jpeg.slice(positie)], { type: "image/jpeg" });
+}
+
 function maakBmpBestand(canvas) {
   const { width, height } = canvas;
   const pixels = canvas.getContext("2d").getImageData(0, 0, width, height).data;
@@ -44,7 +73,7 @@ function maakRgb565Bestand(canvas) {
 }
 
 const top10nl = "https://api.pdok.nl/kadaster/brt-top10nl/ogc/v1";
-const webMercatorCrs = "http://www.opengis.net/def/crs/EPSG/0/3857";
+const top10nlRdCrs = "http://www.opengis.net/def/crs/EPSG/0/28992";
 const vectorlagen = [
   { collectie: "terrein_vlak", naam: "terrein", vulling: "#f2efe9" },
   { collectie: "waterdeel_vlak", naam: "water", vulling: "#a9d8eb" },
@@ -60,8 +89,8 @@ async function haalVectorlaagOp(laag, bbox, signal) {
   // Vraag coördinaten op in dezelfde projectie als de kaartuitsnede.
   url.search = new URLSearchParams({
     bbox: bbox.join(","),
-    "bbox-crs": webMercatorCrs,
-    crs: webMercatorCrs,
+    "bbox-crs": top10nlRdCrs,
+    crs: top10nlRdCrs,
     limit: "1000",
     f: "json",
   });
@@ -141,21 +170,36 @@ function tekenSvgLaag(laag, naarPunt) {
 }
 
 function maakRasterSvgPaden(kaartvlak, raster) {
-  if (!raster.afstand) return "";
-  const pad = maakRasterpad(kaartvlak, raster.afstand);
+  if (!raster.afstandX) return "";
+  const pad = maakRasterpad(kaartvlak, raster);
   return rasterLijnstijlen(raster).map(({ breedte, kleur, dekking }) =>
     `<path d="${pad}" stroke="${kleur}" stroke-opacity="${dekking}" stroke-width="${breedte}"
       vector-effect="non-scaling-stroke"/>`,
   ).join("");
 }
 
+function maakRasterSvgLabels(kaartvlak, raster) {
+  if (!raster.afstandX) return "";
+  const { banden, labels, letterMaat } = maakRasterlabels(kaartvlak, raster);
+  const achtergrond = banden.map(([x, y, breedte, hoogte]) =>
+    `<rect x="${x}" y="${y}" width="${breedte}" height="${hoogte}"/>`,
+  ).join("");
+  const teksten = labels.map(([x, y, tekst]) =>
+    `<text x="${x}" y="${y}">${tekst}</text>`,
+  ).join("");
+  return `<g fill="${rasterLabelAchtergrond}">${achtergrond}</g>
+    <g fill="#ffffff" font-family="system-ui, sans-serif" font-size="${letterMaat}"
+      font-weight="600" text-anchor="middle" dominant-baseline="central">${teksten}</g>`;
+}
+
 function maakStraatkaartSvg(kaartvenster, lagen, raster, bronvermelding) {
   const { kaartvlak, schermpunten } = kaartvenster;
   const [links, boven, breedte, hoogte] = kaartvlak;
-  const uitvoerbreedte = Math.max(270, Math.ceil(breedte + 4));
-  const kaarthoogte = Math.ceil(hoogte + 4);
-  const uitvoerhoogte = kaarthoogte + 18;
-  const x = links + (breedte - uitvoerbreedte) / 2;
+  const labelMaat = raster.labelMaat ?? 0;
+  const breedteMetLabels = breedte + labelMaat;
+  const uitvoerbreedte = Math.max(270, Math.ceil(breedteMetLabels + 4));
+  const uitvoerhoogte = Math.ceil(hoogte + labelMaat + 4);
+  const x = links - labelMaat + (breedteMetLabels - uitvoerbreedte) / 2;
   const y = boven - 2;
   const punten = schermpunten.map((punt) => punt.join(",")).join(" ");
   const naarPunt = maakSvgProjectie(kaartvenster);
@@ -172,10 +216,11 @@ function maakStraatkaartSvg(kaartvenster, lagen, raster, bronvermelding) {
       <g id="raster" fill="none">${maakRasterSvgPaden(kaartvlak, raster)}</g>
     </g>
     <polygon points="${punten}" fill="none" stroke="#ff3333" stroke-width="1.5"/>
-    <rect x="${x}" y="${y + kaarthoogte}" width="${uitvoerbreedte}" height="18" fill="#ffffff"/>
+    ${maakRasterSvgLabels(kaartvlak, raster)}
     <a href="${top10nl}?f=html">
-      <text x="${x + 5}" y="${y + uitvoerhoogte - 5}" font-size="10"
-        font-family="system-ui, sans-serif" fill="#172a21">${bronvermelding}</text>
+      <text x="${x + uitvoerbreedte - 5}" y="${y + 13}" font-size="10" text-anchor="end"
+        font-family="system-ui, sans-serif" fill="#ffffff" stroke="#172a21" stroke-width="2.5"
+        stroke-linejoin="round" paint-order="stroke">${bronvermelding}</text>
     </a>
   </svg>`;
   return new Blob([svg], { type: "image/svg+xml" });
