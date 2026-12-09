@@ -4,6 +4,7 @@
 #include <TJpg_Decoder.h>
 #include <ctype.h>
 #include <math.h>
+#include <stdlib.h>
 #include <string.h>
 
 #if defined(CONFIG_IDF_TARGET_ESP32)
@@ -25,7 +26,7 @@ constexpr int8_t SchermReset = D9;
 
 constexpr int HoogsteZoom = 8;
 constexpr int VerplaatsStap = 32;
-constexpr int RdVakMeter = 1000;
+constexpr int RdVakMeter = 100;
 constexpr int LabelBreedte = 24;
 constexpr int LabelHoogte = 14;
 constexpr uint16_t RasterKleur = 0x7BEF;  // Grijs in RGB565.
@@ -63,6 +64,13 @@ Kaart kaart;
 Weergave weergave;
 int zoomNiveau = 1;
 bool rasterAan = false;
+
+constexpr unsigned long WachttijdScherpeKaart = 250;
+uint8_t* kaartVoorbeeld = nullptr;
+int voorbeeldBreedte = 0;
+int voorbeeldHoogte = 0;
+bool scherpTekenenGepland = false;
+unsigned long tijdLaatsteBeeld = 0;
 
 #if defined(CONFIG_IDF_TARGET_ESP32)
 constexpr int AdcBits = 12;
@@ -318,6 +326,86 @@ void tekenPijl() {
                       middenX + 5, middenY + 5, ST77XX_BLACK);
 }
 
+void tekenKaartlagen() {
+  if (heeftRdKaart()) {
+    tekenRdRaster();
+  }
+  tekenPijl();
+}
+
+bool bewaarVoorbeeldBlok(int16_t x, int16_t y, uint16_t breedte, uint16_t hoogte,
+                         uint16_t* pixels) {
+  for (int rij = 0; rij < hoogte; ++rij) {
+    uint8_t* doel = kaartVoorbeeld + (y + rij) * voorbeeldBreedte + x;
+    for (int kolom = 0; kolom < breedte; ++kolom) {
+      const uint16_t kleur = pixels[rij * breedte + kolom];
+      // RGB565 naar RGB332. Het bedieningsbeeld gebruikt één byte per pixel.
+      doel[kolom] = ((kleur >> 8) & 0xE0) | ((kleur >> 6) & 0x1C) | ((kleur >> 3) & 0x03);
+    }
+  }
+  return true;
+}
+
+void laadKaartVoorbeeld() {
+  for (int schaal = kaart.basisschaal; schaal <= 8; schaal *= 2) {
+    voorbeeldBreedte = kaart.breedte / schaal;
+    voorbeeldHoogte = kaart.hoogte / schaal;
+    if (voorbeeldBreedte == 0 || voorbeeldHoogte == 0) return;
+
+    kaartVoorbeeld = static_cast<uint8_t*>(malloc(voorbeeldBreedte * voorbeeldHoogte));
+    if (!kaartVoorbeeld) continue;
+
+    TJpgDec.setJpgScale(schaal);
+    TJpgDec.setCallback(bewaarVoorbeeldBlok);
+    const JRESULT resultaat = TJpgDec.drawFsJpg(0, 0, kaart.pad, LittleFS);
+    TJpgDec.setCallback(tekenJpegBlok);
+    if (resultaat == JDR_OK) return;
+
+    free(kaartVoorbeeld);
+    kaartVoorbeeld = nullptr;
+    return;
+  }
+}
+
+void tekenKaartVoorbeeld() {
+  // Op het 320 × 240-scherm sturen we het beeld in één SPI-transactie.
+  const int breedte = scherm.width();
+  const int hoogte = scherm.height();
+  int bronKolommen[320];
+  uint16_t rij[320];
+  uint16_t palet[256];
+  for (int i = 0; i < 256; ++i) {
+    const int rood = i >> 5;
+    const int groen = (i >> 2) & 7;
+    const int blauw = i & 3;
+    palet[i] = scherm.color565(rood * 255 / 7, groen * 255 / 7, blauw * 255 / 3);
+  }
+  for (int x = 0; x < breedte; ++x) {
+    const int beeldX = x - weergave.x;
+    bronKolommen[x] = beeldX >= 0 && beeldX < weergave.breedte
+        ? beeldX * voorbeeldBreedte / weergave.breedte : -1;
+  }
+
+  scherm.startWrite();
+  scherm.setAddrWindow(0, 0, breedte, hoogte);
+  for (int y = 0; y < hoogte; ++y) {
+    const int beeldY = y - weergave.y;
+    if (beeldY < 0 || beeldY >= weergave.hoogte) {
+      for (int x = 0; x < breedte; ++x) rij[x] = ST77XX_BLACK;
+    } else {
+      const int bronY = beeldY * voorbeeldHoogte / weergave.hoogte;
+      const uint8_t* bronRij = kaartVoorbeeld + bronY * voorbeeldBreedte;
+      for (int x = 0; x < breedte; ++x) {
+        const int bronX = bronKolommen[x];
+        rij[x] = bronX < 0 ? ST77XX_BLACK : palet[bronRij[bronX]];
+      }
+    }
+    scherm.writePixels(rij, breedte);
+  }
+  scherm.endWrite();
+  tekenKaartlagen();
+}
+
 bool tekenKaart(bool wisScherm) {
   if (wisScherm) {
     scherm.fillScreen(ST77XX_BLACK);
@@ -327,10 +415,7 @@ bool tekenKaart(bool wisScherm) {
   if (resultaat != JDR_OK && resultaat != JDR_INTR) {
     return false;
   }
-  if (heeftRdKaart()) {
-    tekenRdRaster();
-  }
-  tekenPijl();
+  tekenKaartlagen();
   return true;
 }
 
@@ -430,6 +515,8 @@ void laadKaart(int beginZoom) {
     weergave = {};
     stelZoomIn(beginZoom);
     if (tekenKaart(true)) {
+      hoofdmap.close();
+      laadKaartVoorbeeld();
       return;
     }
   }
@@ -458,6 +545,10 @@ void loop() {
 #endif
   const bool serieleInvoer = Serial.available();
   if (!serieleInvoer && !wielZoom) {
+    if (scherpTekenenGepland && millis() - tijdLaatsteBeeld >= WachttijdScherpeKaart) {
+      scherpTekenenGepland = false;
+      if (!tekenKaart(false)) toonFout("JPEG onleesbaar");
+    }
     return;
   }
   const int opdracht = serieleInvoer ? tolower(Serial.read()) : 0;
@@ -491,7 +582,7 @@ void loop() {
         if (heeftRdKaart()) {
           rasterAan = !rasterAan;
         } else {
-          Serial.println("Kies JPEG voor ESP32 voor het 1 km-raster.");
+          Serial.println("Kies JPEG voor ESP32 voor het 100 m-raster.");
           if (!wielZoom) return;
         }
         break;
@@ -505,7 +596,11 @@ void loop() {
   if (zoomNiveau != oudeZoom || weergave.x != oudeX || weergave.y != oudeY || (opdracht == 'g' && heeftRdKaart())) {
     const bool wisScherm = zoomNiveau != oudeZoom &&
                            (weergave.breedte < scherm.width() || weergave.hoogte < scherm.height());
-    if (!tekenKaart(wisScherm)) {
+    if (kaartVoorbeeld) {
+      tekenKaartVoorbeeld();
+      tijdLaatsteBeeld = millis();
+      scherpTekenenGepland = true;
+    } else if (!tekenKaart(wisScherm)) {
       toonFout("JPEG onleesbaar");
       return;
     }

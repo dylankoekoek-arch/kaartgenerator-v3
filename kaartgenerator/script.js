@@ -415,6 +415,33 @@ function tekenBronvermelding(pen, breedte, bronvermelding) {
   pen.restore();
 }
 
+function berekenEsp32Kaartvenster(kaartvenster) {
+  const vakMeter = 100;
+  const minimumVakken = 3;
+  const [west, zuid, oost, noord] = kaartvenster.bbox;
+  const eersteKolom = Math.floor(west / vakMeter);
+  const eersteRij = Math.floor(zuid / vakMeter);
+  const kolommen = Math.ceil(oost / vakMeter) - eersteKolom;
+  const rijen = Math.ceil(noord / vakMeter) - eersteRij;
+  const nieuwWest = (eersteKolom - Math.floor(Math.max(0, minimumVakken - kolommen) / 2)) * vakMeter;
+  const nieuwZuid = (eersteRij - Math.floor(Math.max(0, minimumVakken - rijen) / 2)) * vakMeter;
+  const breedte = Math.max(minimumVakken, kolommen) * vakMeter;
+  const hoogte = Math.max(minimumVakken, rijen) * vakMeter;
+  const nieuwNoord = nieuwZuid + hoogte;
+  const [links, boven] = kaartvenster.kaartvlak;
+  const { metersPerPixel, schermpunten } = kaartvenster;
+
+  // Eén referentiepixel per RD-meter. De export schaalt dit kader naar de JPEG.
+  return {
+    bbox: [nieuwWest, nieuwZuid, nieuwWest + breedte, nieuwNoord],
+    kaartvlak: [0, 0, breedte, hoogte],
+    schermpunten: schermpunten.map(([x, y]) => [
+      west - nieuwWest + (x - links) * metersPerPixel,
+      nieuwNoord - noord + (y - boven) * metersPerPixel,
+    ]),
+  };
+}
+
 function berekenDownloadvenster(kaartvenster, resolutie, labelMaat) {
   const [links, boven, breedte, hoogte] = kaartvenster.kaartvlak;
   const kaartbreedte = resolutie.breedte - labelMaat;
@@ -518,7 +545,9 @@ async function downloadKaart(kaart) {
 
   try {
     kaart.status.textContent = "Kaart voor download ophalen…";
-    const kaartvenster = getoondKaartvenster;
+    const kaartvenster = voorEsp32
+      ? berekenEsp32Kaartvenster(getoondKaartvenster)
+      : getoondKaartvenster;
     const raster = voorEsp32 ? {} : leesRasterinstelling(kaartvenster);
     const labelMaat = raster.afstandX
       ? Math.round(rasterLabelMaat * resolutie.breedte / 320)
@@ -534,7 +563,7 @@ async function downloadKaart(kaart) {
     const pen = afbeelding.getContext("2d");
     const pad = maakGrenspad(venster.schermpunten);
     pen.save();
-    pen.clip(pad);
+    if (!voorEsp32) pen.clip(pad);
     await tekenKaarttegels(pen, kaart.bron, venster, signal);
     tekenRaster(pen, venster.kaartvlak, raster);
     pen.restore();

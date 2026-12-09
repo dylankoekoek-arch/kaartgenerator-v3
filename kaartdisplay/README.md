@@ -56,6 +56,6 @@ Open de seriële monitor in Arduino IDE op **115200 baud**. Typ een opdracht en 
 
 Kleine letters werken ook. Met het draaiwiel op de NodeMCU-32S kies je dezelfde acht zoomniveaus. Na een seriële zoomopdracht neemt het wiel de zoom weer over zodra je naar een andere wielstand draait.
 
-Met **JPEG voor ESP32** begint het RD-raster aan. Een vak is 1.000 bij 1.000 RD-meter bij elk zoomniveau. De letters staan onderaan en de cijfers links. Het scherm tekent deze labels over de foto en werkt ze bij als je de kaart verschuift. Een blauw pijltje wijst omhoog vanuit het midden van het scherm.
+Met **JPEG voor ESP32** begint het RD-raster aan. Een vak is 100 bij 100 RD-meter bij elk zoomniveau. De letters staan onderaan en de cijfers links. Het scherm tekent deze labels over de foto en werkt ze bij als je de kaart verschuift. Een blauw pijltje wijst omhoog vanuit het midden van het scherm.
 
-Voor de kilometerlabels gebruikt de ESP32 de RD-gegevens uit **JPEG voor ESP32**. Een hogere bronresolutie geeft meer detail bij het inzoomen.
+Voor de rasterlabels gebruikt de ESP32 de RD-gegevens uit **JPEG voor ESP32**. Een hogere bronresolutie geeft meer detail bij het inzoomen.
