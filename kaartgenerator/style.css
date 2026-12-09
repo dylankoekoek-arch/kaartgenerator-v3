@@ -1,14 +1,60 @@
+html {
+  color-scheme: light;
+  scrollbar-gutter: stable;
+  --pagina: #f1f5f3;
+  --paneel: #ffffff;
+  --tekst: #172a21;
+  --rustige-tekst: #455951;
+  --rand: #cbd8cf;
+  --bediening-rand: #617569;
+  --accent: #1c593c;
+  --actie: #1c593c;
+  --kaartachtergrond: #edf5ef;
+}
+
+html[data-thema="donker"] {
+  color-scheme: dark;
+  --pagina: #101815;
+  --paneel: #1a2520;
+  --tekst: #e7f2eb;
+  --rustige-tekst: #b7c8bd;
+  --rand: #394d43;
+  --bediening-rand: #779283;
+  --accent: #9adeb8;
+  --actie: #236043;
+  --kaartachtergrond: #15241d;
+}
+
+html[data-thema="donker"] #tekenkaart .leaflet-tile-pane {
+  filter: brightness(0.65) saturate(0.8);
+}
+
+#tekenkaart .leaflet-bar a,
+#tekenkaart .leaflet-control-attribution {
+  background: var(--paneel);
+  color: var(--tekst);
+}
+
+#tekenkaart .leaflet-bar a {
+  border-color: var(--rand);
+}
+
+#tekenkaart .leaflet-bar a.leaflet-disabled {
+  color: var(--rustige-tekst);
+}
+
+a,
+#tekenkaart .leaflet-control-attribution a {
+  color: var(--accent);
+}
+
 body {
   margin: 0;
-  background: #f1f5f3;
-  color: #172a21;
+  background: var(--pagina);
+  color: var(--tekst);
   font:
     1rem/1.5 system-ui,
     sans-serif;
-}
-
-html {
-  scrollbar-gutter: stable;
 }
 
 main {
@@ -16,14 +62,62 @@ main {
   width: min(74rem, calc(100% - 2rem));
   margin: clamp(1rem, 3vw, 2.5rem) auto;
   padding: clamp(1rem, 3vw, 2rem);
-  background: white;
-  border: 1px solid #cbd8cf;
+  background: var(--paneel);
+  border: 1px solid var(--rand);
   border-radius: 0.75rem;
 }
 
 h1 {
-  margin-top: 0;
+  margin: 0;
 }
+
+.paginakop {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem 1rem;
+  margin-bottom: 1.25rem;
+}
+
+#nachtstand {
+  display: grid;
+  place-items: center;
+  inline-size: 2.75rem;
+  block-size: 2.75rem;
+  padding: 0;
+  border-radius: 50%;
+  font-size: 1.4rem;
+  line-height: 1;
+}
+
+#nachtstand[aria-checked="false"] .thema-maan,
+#nachtstand[aria-checked="true"] .thema-zon {
+  display: none;
+}
+
+.kaartmaten {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem 1.25rem;
+  margin: 0.75rem 0;
+}
+
+.kaartmaten dt {
+  color: var(--rustige-tekst);
+  font-size: 0.875rem;
+}
+
+.kaartmaten dd {
+  margin: 0;
+  font-weight: 650;
+}
+
+.kaartmaten output:not(:empty) {
+  display: inline;
+  margin: 0;
+}
+
 .kaartindeling,
 .bronkaarten {
   display: grid;
@@ -46,9 +140,9 @@ h1 {
 #tekenkaart {
   height: clamp(17rem, 55vh, 23rem);
   overflow: hidden;
-  border: 1px solid #617569;
+  border: 1px solid var(--bediening-rand);
   border-radius: 0.4rem;
-  background: #edf5ef;
+  background: var(--kaartachtergrond);
 }
 #tekenkaart.leaflet-container {
   cursor: crosshair;
@@ -87,50 +181,29 @@ form,
   flex-wrap: wrap;
   gap: 0.5rem;
 }
-.verplaatsing {
-  margin: 0;
-  padding: 0;
-  border: 0;
-  min-width: 0;
-}
-.verplaatsing legend {
-  padding: 0;
-  margin-bottom: 0.35rem;
-}
-.pijltjes {
-  display: grid;
-  grid-template-columns: repeat(3, 2.75rem);
-  gap: 0.25rem;
-}
-.pijltjes button {
-  min-height: 2.75rem;
-  padding: 0;
-}
-.pijltjes button:first-child {
-  grid-column: 2;
-}
-.pijltjes button:nth-child(2) {
-  grid-column: 1;
-}
-
 input,
 select,
 button {
   font: inherit;
   padding: 0.65rem 0.8rem;
-  border: 1px solid #617569;
+  border: 1px solid var(--bediening-rand);
   border-radius: 0.4rem;
 }
 
+input:not([type="checkbox"]):not([type="range"]),
+select {
+  background: var(--paneel);
+  color: var(--tekst);
+}
 button {
-  background: #1c593c;
+  background: var(--actie);
   color: white;
   cursor: pointer;
 }
 
 button[type="button"] {
-  background: white;
-  color: #1c593c;
+  background: var(--paneel);
+  color: var(--accent);
 }
 button:disabled {
   opacity: 0.6;
@@ -148,7 +221,7 @@ canvas:not([hidden]) {
   max-width: 30rem;
   height: auto;
   margin-top: 1rem;
-  background: #edf5ef;
+  background: var(--kaartachtergrond);
   border-radius: 0.4rem;
 }
 
@@ -189,7 +262,7 @@ canvas:not([hidden]) {
 }
 #kaartvergelijking {
   margin-top: 2rem;
-  border-top: 1px solid #cbd8cf;
+  border-top: 1px solid var(--rand);
   padding-top: 1.5rem;
   text-align: center;
 }

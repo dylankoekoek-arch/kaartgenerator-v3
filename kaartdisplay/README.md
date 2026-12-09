@@ -32,17 +32,17 @@ Draai je liever in de andere richting om in te zoomen, wissel dan de twee buiten
 ## 2. Upload het programma
 
 1. Installeer in Arduino IDE 2 het bordpakket **esp32** van Espressif. Kies **NodeMCU-32S**, **ESP32 Dev Module** of **XIAO_ESP32S3** en de bijbehorende COM-poort. [Bordpakket installeren](https://docs.espressif.com/projects/arduino-esp32/en/latest/installing.html)
-2. Laat **Partition Scheme** op de standaardinstelling staan voor de huidige kaart van 1280 × 960 pixels. Past een groter JPEG-bestand op een ESP32 Dev Module met 4 MB flash niet in LittleFS, kies dan **No OTA (2MB APP/2MB SPIFFS)** voordat je de sketch en de kaart uploadt.
+2. Laat **Partition Scheme** op **Default** staan voor de meegeleverde tegelkaart van 2560 × 1920 pixels.
 3. Installeer via **Bibliotheekbeheer** de bibliotheken **Adafruit ST7735 and ST7789 Library** en **TJpg_Decoder**, inclusief de gevraagde afhankelijkheden.
 4. Open `kaartdisplay.ino` en klik op **Uploaden**.
 
 ## 3. Zet de kaart op de ESP32
 
 1. Installeer de **LittleFS Uploader** en herstart Arduino IDE. [Uploader installeren](https://github.com/earlephilhower/arduino-littlefs-upload#installation)
-2. Kies **JPEG voor ESP32** in de kaartgenerator en zet het bestand rechtstreeks in `kaartdisplay/data/`. De bestandsnaam is vrij. Bij meerdere bestanden toont de sketch de eerste leesbare JPEG die op het scherm past. Zet alleen de gewenste kaart in de map als je één specifieke kaart wilt tonen.
+2. De huidige kaart staat al klaar als `kaartdisplay/data/kaart-2560x1920.rdmap`. Kies voor een andere kaart **Tegelkaart (.rdmap)** in de kaartgenerator. Zet de download in `kaartdisplay/data/` en haal het vorige kaartbestand uit die map. De bestandsnaam is vrij.
 3. Laat de bord- en partitie-instellingen staan. Sluit de seriële monitor, druk op **Ctrl+Shift+P** en kies **Upload LittleFS to Pico/ESP8266/ESP32**. Druk na het uploaden op **RESET** of **EN**.
 
-Een JPEG van 320 × 240 pixels vult het scherm in de breedte en neemt het minste opslagruimte in van de beschikbare exportresoluties. De sketch verkleint JPEG's van 640 × 480, 1280 × 960 en 2560 × 1920 automatisch naar 320 × 240. De uploader zet de hele `data`-map over.
+De tegelkaart laadt zichtbare tegels uit LittleFS en bewaart recent gebruikte tegels in RAM. Zodra de volledige bronresolutie in gebruik is, vergroot verder inzoomen de bestaande pixels. **JPEG voor ESP32** blijft bruikbaar als oudere export. De uploader zet de hele `data`-map over.
 
 ## 4. Bedien de kaart
 
@@ -50,12 +50,12 @@ Open de seriële monitor in Arduino IDE op **115200 baud**. Typ een opdracht en 
 
 | Opdracht | Actie |
 | --- | --- |
-| `1` t/m `8` | Toon de hele kaart op 1× of kies een zoomniveau van 2× tot en met 8×. |
+| `1` t/m `16` | Toon de hele kaart op 1× of kies een zoomniveau van 2× tot en met 16×. |
 | `W`, `A`, `S`, `D` | Schuif het zichtbare deel 32 pixels omhoog, links, omlaag of rechts. |
 | `G` | Zet de rasterlijnen aan of uit. De RD-randlabels blijven zichtbaar. |
 
-Kleine letters werken ook. Met het draaiwiel op de NodeMCU-32S kies je dezelfde acht zoomniveaus. Na een seriële zoomopdracht neemt het wiel de zoom weer over zodra je naar een andere wielstand draait.
+Kleine letters werken ook. Met het draaiwiel op de NodeMCU-32S kies je dezelfde zestien zoomniveaus. Na een seriële zoomopdracht neemt het wiel de zoom weer over zodra je naar een andere wielstand draait.
 
-Met **JPEG voor ESP32** begint het RD-raster aan. Een vak is 100 bij 100 RD-meter bij elk zoomniveau. De letters staan onderaan en de cijfers links. Het scherm tekent deze labels over de foto en werkt ze bij als je de kaart verschuift. Een blauw pijltje wijst omhoog vanuit het midden van het scherm.
+Met **Tegelkaart (.rdmap)** en **JPEG voor ESP32** begint het RD-raster aan. Een vak is 100 bij 100 RD-meter bij elk zoomniveau. De letters staan onderaan en de cijfers links. Het scherm tekent deze labels over de foto en werkt ze bij als je de kaart verschuift. Een blauw pijltje wijst omhoog vanuit het midden van het scherm.
 
-Voor de rasterlabels gebruikt de ESP32 de RD-gegevens uit **JPEG voor ESP32**. Een hogere bronresolutie geeft meer detail bij het inzoomen.
+Het raster en de randlabels stoppen bij de kaartgrens. Buiten de afbeelding wordt het scherm zwart.

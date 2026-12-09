@@ -3,6 +3,8 @@
 #include <SPI.h>
 #include <TJpg_Decoder.h>
 #include <ctype.h>
+#include <esp32-hal-psram.h>
+#include <esp_heap_caps.h>
 #include <math.h>
 #include <stdlib.h>
 #include <string.h>
@@ -24,8 +26,9 @@ constexpr int8_t SchermDc = D3;
 constexpr int8_t SchermReset = D9;
 #endif
 
-constexpr int HoogsteZoom = 8;
+constexpr int HoogsteZoom = 16;
 constexpr int VerplaatsStap = 32;
+constexpr int ZichtbareKaartrand = 16;
 constexpr int RdVakMeter = 100;
 constexpr int LabelBreedte = 24;
 constexpr int LabelHoogte = 14;
@@ -65,12 +68,11 @@ Weergave weergave;
 int zoomNiveau = 1;
 bool rasterAan = false;
 
-constexpr unsigned long WachttijdScherpeKaart = 250;
 uint8_t* kaartVoorbeeld = nullptr;
 int voorbeeldBreedte = 0;
 int voorbeeldHoogte = 0;
-bool scherpTekenenGepland = false;
-unsigned long tijdLaatsteBeeld = 0;
+int voorbeeldBronBreedte = 0;
+int voorbeeldBronHoogte = 0;
 
 #if defined(CONFIG_IDF_TARGET_ESP32)
 constexpr int AdcBits = 12;
@@ -136,10 +138,10 @@ int schermKaartOnder() {
 
 int begrensPositie(int positie, int inhoudBegin, int inhoudEinde,
                    int schermBegin, int schermEinde) {
-  if (inhoudEinde - inhoudBegin <= schermEinde - schermBegin) {
-    return (schermBegin + schermEinde - inhoudBegin - inhoudEinde) / 2;
-  }
-  return constrain(positie, schermEinde - inhoudEinde, schermBegin - inhoudBegin);
+  // Laat het kijkvenster over de rand gaan en houd de kaart terugvindbaar.
+  const int overlap = min(ZichtbareKaartrand, inhoudEinde - inhoudBegin);
+  return constrain(positie, schermBegin + overlap - inhoudEinde,
+                   schermEinde - overlap - inhoudBegin);
 }
 
 void begrensKaartpositie() {
@@ -147,17 +149,15 @@ void begrensKaartpositie() {
   int boven = 0;
   int rechts = weergave.breedte;
   int onder = weergave.hoogte;
-  if (heeftRdKaart() && zoomNiveau > 1) {
+  if (heeftRdKaart()) {
     const RasterGegevens& raster = kaart.raster;
     links = raster.links * weergave.breedte / kaart.breedte;
     boven = raster.boven * weergave.hoogte / kaart.hoogte;
-    rechts = (raster.links + raster.breedte) * weergave.breedte / kaart.breedte;
-    onder = (raster.boven + raster.hoogte) * weergave.hoogte / kaart.hoogte;
+    rechts = ((raster.links + raster.breedte) * weergave.breedte + kaart.breedte - 1) / kaart.breedte;
+    onder = ((raster.boven + raster.hoogte) * weergave.hoogte + kaart.hoogte - 1) / kaart.hoogte;
   }
-  const int zichtLinks = zoomNiveau > 1 ? schermKaartLinks() : 0;
-  const int zichtOnder = zoomNiveau > 1 ? schermKaartOnder() : scherm.height();
-  weergave.x = begrensPositie(weergave.x, links, rechts, zichtLinks, scherm.width());
-  weergave.y = begrensPositie(weergave.y, boven, onder, 0, zichtOnder);
+  weergave.x = begrensPositie(weergave.x, links, rechts, schermKaartLinks(), scherm.width());
+  weergave.y = begrensPositie(weergave.y, boven, onder, 0, schermKaartOnder());
 }
 
 void stelZoomIn(int niveau) {
@@ -212,11 +212,12 @@ bool tekenJpegBlok(int16_t x, int16_t y, uint16_t breedte, uint16_t hoogte,
     return true;
   }
 
-  // Een JPEG-blok is maximaal 16 pixels breed. Schaal enkele rijen tegelijk.
-  constexpr int RijenPerBlok = 16;
-  static uint16_t geschaaldeRijen[16 * HoogsteZoom * RijenPerBlok];
-  for (int startY = boven; startY < onder; startY += RijenPerBlok) {
-    const int rijen = min(RijenPerBlok, onder - startY);
+  // Gebruik minder rijen per overdracht wanneer het blok breder wordt.
+  constexpr int PixelsPerOverdracht = 2048;
+  static uint16_t geschaaldeRijen[PixelsPerOverdracht];
+  const int rijenPerOverdracht = min(16, PixelsPerOverdracht / zichtBreedte);
+  for (int startY = boven; startY < onder; startY += rijenPerOverdracht) {
+    const int rijen = min(rijenPerOverdracht, onder - startY);
     for (int rij = 0; rij < rijen; ++rij) {
       const int bronY = (startY + rij - weergave.y) * bronHoogte / weergave.hoogte - y;
       for (int kolom = 0; kolom < zichtBreedte; ++kolom) {
@@ -335,36 +336,75 @@ void tekenKaartlagen() {
 
 bool bewaarVoorbeeldBlok(int16_t x, int16_t y, uint16_t breedte, uint16_t hoogte,
                          uint16_t* pixels) {
-  for (int rij = 0; rij < hoogte; ++rij) {
-    uint8_t* doel = kaartVoorbeeld + (y + rij) * voorbeeldBreedte + x;
-    for (int kolom = 0; kolom < breedte; ++kolom) {
-      const uint16_t kleur = pixels[rij * breedte + kolom];
-      // RGB565 naar RGB332. Het bedieningsbeeld gebruikt één byte per pixel.
-      doel[kolom] = ((kleur >> 8) & 0xE0) | ((kleur >> 6) & 0x1C) | ((kleur >> 3) & 0x03);
+  const int links = schaalBlokgrens(x, voorbeeldBronBreedte, voorbeeldBreedte);
+  const int boven = schaalBlokgrens(y, voorbeeldBronHoogte, voorbeeldHoogte);
+  const int rechts = min(voorbeeldBreedte,
+                         schaalBlokgrens(x + breedte, voorbeeldBronBreedte, voorbeeldBreedte));
+  const int onder = min(voorbeeldHoogte,
+                        schaalBlokgrens(y + hoogte, voorbeeldBronHoogte, voorbeeldHoogte));
+  for (int doelY = boven; doelY < onder; ++doelY) {
+    const int bronY = doelY * voorbeeldBronHoogte / voorbeeldHoogte - y;
+    uint8_t* doel = kaartVoorbeeld + doelY * voorbeeldBreedte;
+    for (int doelX = links; doelX < rechts; ++doelX) {
+      const int bronX = doelX * voorbeeldBronBreedte / voorbeeldBreedte - x;
+      const uint16_t kleur = pixels[bronY * breedte + bronX];
+      // RGB565 naar RGB332 voor één byte per kaartpixel.
+      doel[doelX] = ((kleur >> 8) & 0xE0) | ((kleur >> 6) & 0x1C) | ((kleur >> 3) & 0x03);
     }
   }
   return true;
 }
 
-void laadKaartVoorbeeld() {
-  for (int schaal = kaart.basisschaal; schaal <= 8; schaal *= 2) {
-    voorbeeldBreedte = kaart.breedte / schaal;
-    voorbeeldHoogte = kaart.hoogte / schaal;
-    if (voorbeeldBreedte == 0 || voorbeeldHoogte == 0) return;
+bool laadKaartInGeheugen(int schaal, int breedte, int hoogte, bool gebruikPsram) {
+  if (breedte == 0 || hoogte == 0) return false;
 
-    kaartVoorbeeld = static_cast<uint8_t*>(malloc(voorbeeldBreedte * voorbeeldHoogte));
-    if (!kaartVoorbeeld) continue;
+  const size_t aantalPixels = size_t(breedte) * hoogte;
+  kaartVoorbeeld = static_cast<uint8_t*>(
+      gebruikPsram ? ps_malloc(aantalPixels)
+                   : heap_caps_malloc(aantalPixels, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  if (!kaartVoorbeeld) return false;
 
-    TJpgDec.setJpgScale(schaal);
-    TJpgDec.setCallback(bewaarVoorbeeldBlok);
-    const JRESULT resultaat = TJpgDec.drawFsJpg(0, 0, kaart.pad, LittleFS);
-    TJpgDec.setCallback(tekenJpegBlok);
-    if (resultaat == JDR_OK) return;
+  voorbeeldBreedte = breedte;
+  voorbeeldHoogte = hoogte;
+  voorbeeldBronBreedte = kaart.breedte / schaal;
+  voorbeeldBronHoogte = kaart.hoogte / schaal;
 
-    free(kaartVoorbeeld);
-    kaartVoorbeeld = nullptr;
-    return;
+  TJpgDec.setJpgScale(schaal);
+  TJpgDec.setCallback(bewaarVoorbeeldBlok);
+  const JRESULT resultaat = TJpgDec.drawFsJpg(0, 0, kaart.pad, LittleFS);
+  TJpgDec.setCallback(tekenJpegBlok);
+  if (resultaat == JDR_OK) {
+    Serial.printf("Kaart in %s: %d x %d pixels\n", gebruikPsram ? "PSRAM" : "RAM",
+                  voorbeeldBreedte, voorbeeldHoogte);
+    return true;
   }
+
+  free(kaartVoorbeeld);
+  kaartVoorbeeld = nullptr;
+  return false;
+}
+
+bool laadKaartVoorbeeld() {
+  if (psramFound() && laadKaartInGeheugen(1, kaart.breedte, kaart.hoogte, true)) return true;
+
+  // De JPEG-decoder biedt alleen stappen van 2x. Bewaar zo nodig een tussenmaat.
+  constexpr size_t ReserveBytes = 16 * 1024;
+  const size_t vrijBlok = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (kaart.basisschaal > 1 && vrijBlok > ReserveBytes) {
+    const int schaal = kaart.basisschaal / 2;
+    const int bronBreedte = kaart.breedte / schaal;
+    const int bronHoogte = kaart.hoogte / schaal;
+    const size_t budget = vrijBlok - ReserveBytes;
+    const int breedte = min(bronBreedte, int(sqrt(double(budget) * bronBreedte / bronHoogte)));
+    const int hoogte = breedte * bronHoogte / bronBreedte;
+    if (breedte > kaart.breedte / kaart.basisschaal && hoogte > kaart.hoogte / kaart.basisschaal &&
+        laadKaartInGeheugen(schaal, breedte, hoogte, false)) return true;
+  }
+
+  for (int schaal = kaart.basisschaal; schaal <= 8; schaal *= 2) {
+    if (laadKaartInGeheugen(schaal, kaart.breedte / schaal, kaart.hoogte / schaal, false)) return true;
+  }
+  return false;
 }
 
 void tekenKaartVoorbeeld() {
@@ -470,6 +510,237 @@ RasterGegevens leesRasterGegevens(const String& pad, uint16_t jpegBreedte, uint1
   return {};
 }
 
+constexpr int TegelMaat = 64;
+constexpr int TegelPixels = TegelMaat * TegelMaat;
+constexpr int MaxTegelsInRam = 24;
+constexpr int MaxTegelBytes = 8192;
+constexpr uint32_t TegelKopBytes = 28;
+constexpr int TegelSchalen[] = {1, 2, 4, 8};
+
+File tegelBestand;
+uint32_t tegelDataBegin = 0;
+uint32_t tegelJpegKopBytes = 0;
+uint8_t* tegelPixels = nullptr;
+uint8_t* tegelJpeg = nullptr;
+uint8_t* tegelDoel = nullptr;
+int aantalCacheTegels = 0;
+uint16_t tegelPalet[256];
+struct TegelCacheplek {
+  int index = -1;
+  uint32_t laatstGebruikt = 0;
+};
+TegelCacheplek tegelCache[MaxTegelsInRam];
+uint32_t tegelGebruik = 0;
+
+int aantalTegels(int pixels) {
+  return (pixels + TegelMaat - 1) / TegelMaat;
+}
+
+int eersteTegel(int breedte, int hoogte, int schaal) {
+  int begin = 0;
+  for (int stap : TegelSchalen) {
+    if (stap == schaal) break;
+    begin += aantalTegels(breedte / stap) * aantalTegels(hoogte / stap);
+  }
+  return begin;
+}
+
+bool leesTegelkaart(File& bestand, const String& pad) {
+  uint8_t kop[TegelKopBytes];
+  if (bestand.read(kop, sizeof(kop)) != sizeof(kop) || memcmp(kop, "RDTILE1", 8) != 0) {
+    return false;
+  }
+  const int breedte = leesGroteEndian16(kop + 8);
+  const int hoogte = leesGroteEndian16(kop + 10);
+  if (breedte < 8 || hoogte < 8 || breedte > 2560 || hoogte > 1920) return false;
+
+  const RasterGegevens raster = {
+    leesGroteEndian16(kop + 12), leesGroteEndian16(kop + 14),
+    leesGroteEndian16(kop + 16), leesGroteEndian16(kop + 18),
+    leesGroteEndian32(kop + 20), leesGroteEndian32(kop + 24)
+  };
+  if (!raster.breedte || !raster.hoogte || !raster.breedteMm || !raster.hoogteMm ||
+      raster.links + raster.breedte > breedte || raster.boven + raster.hoogte > hoogte) {
+    return false;
+  }
+
+  // De index bevat de startpositie van elke JPEG en eindigt met de bestandsgrootte.
+  const int totaal = eersteTegel(breedte, hoogte, 16);
+  const uint32_t indexEinde = TegelKopBytes + 4 * (totaal + 1);
+  uint8_t offset[4];
+  if (bestand.size() <= indexEinde || bestand.read(offset, sizeof(offset)) != sizeof(offset)) {
+    return false;
+  }
+  const uint32_t dataBegin = leesGroteEndian32(offset);
+  if (dataBegin < indexEinde || dataBegin - indexEinde > 1024 || dataBegin >= bestand.size() ||
+      !bestand.seek(indexEinde - 4) || bestand.read(offset, sizeof(offset)) != sizeof(offset) ||
+      leesGroteEndian32(offset) != bestand.size()) return false;
+  const uint32_t kopBytes = dataBegin - indexEinde;
+
+  tegelJpeg = static_cast<uint8_t*>(malloc(MaxTegelBytes + kopBytes));
+  if (!tegelJpeg) {
+    Serial.println("Te weinig RAM voor JPEG-tegelbuffer.");
+    return false;
+  }
+  if (kopBytes && (kopBytes < 2 || bestand.read(tegelJpeg, kopBytes) != kopBytes ||
+                   leesGroteEndian16(tegelJpeg) != 0xFFD8)) {
+    free(tegelJpeg);
+    tegelJpeg = nullptr;
+    return false;
+  }
+  constexpr size_t ReserveBytes = 12 * 1024;
+  const size_t vrij = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+  if (vrij > ReserveBytes) {
+    aantalCacheTegels = min(MaxTegelsInRam, int((vrij - ReserveBytes) / TegelPixels));
+  }
+  if (aantalCacheTegels) {
+    tegelPixels = static_cast<uint8_t*>(
+        heap_caps_malloc(aantalCacheTegels * TegelPixels, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT));
+  }
+  if (!tegelPixels) {
+    Serial.println("Te weinig RAM voor tegelcache.");
+    free(tegelJpeg);
+    tegelJpeg = nullptr;
+    return false;
+  }
+
+  uint8_t basisschaal = 1;
+  while (breedte / basisschaal > scherm.width() || hoogte / basisschaal > scherm.height()) {
+    basisschaal *= 2;
+  }
+  kaart = {pad, uint16_t(breedte), uint16_t(hoogte), basisschaal, raster};
+  tegelBestand = bestand;
+  tegelDataBegin = dataBegin;
+  tegelJpegKopBytes = kopBytes;
+  for (int i = 0; i < 256; ++i) {
+    tegelPalet[i] = scherm.color565((i >> 5) * 255 / 7, ((i >> 2) & 7) * 255 / 7,
+                                   (i & 3) * 255 / 3);
+  }
+  Serial.printf("Tegelkaart: %d x %d pixels | %d tegels in RAM\n",
+                breedte, hoogte, aantalCacheTegels);
+  return true;
+}
+
+bool bewaarTegelBlok(int16_t x, int16_t y, uint16_t breedte, uint16_t hoogte, uint16_t* pixels) {
+  if (x < 0 || y < 0 || x + breedte > TegelMaat || y + hoogte > TegelMaat) return false;
+  for (int rij = 0; rij < hoogte; ++rij) {
+    uint8_t* doel = tegelDoel + (y + rij) * TegelMaat + x;
+    for (int kolom = 0; kolom < breedte; ++kolom) {
+      const uint16_t kleur = pixels[rij * breedte + kolom];
+      doel[kolom] = ((kleur >> 8) & 0xE0) | ((kleur >> 6) & 0x1C) | ((kleur >> 3) & 3);
+    }
+  }
+  return true;
+}
+
+uint8_t* laadTegel(int index, bool alleenCache) {
+  int vervang = 0;
+  for (int i = 0; i < aantalCacheTegels; ++i) {
+    if (tegelCache[i].index == index) {
+      tegelCache[i].laatstGebruikt = tegelGebruik;
+      return tegelPixels + i * TegelPixels;
+    }
+    if (tegelCache[i].laatstGebruikt < tegelCache[vervang].laatstGebruikt) vervang = i;
+  }
+  if (alleenCache) return nullptr;
+
+  uint8_t grenzen[8];
+  if (!tegelBestand.seek(TegelKopBytes + 4 * index) ||
+      tegelBestand.read(grenzen, sizeof(grenzen)) != sizeof(grenzen)) return nullptr;
+  const uint32_t begin = leesGroteEndian32(grenzen);
+  const uint32_t einde = leesGroteEndian32(grenzen + 4);
+  if (begin < tegelDataBegin || einde <= begin || einde > tegelBestand.size() ||
+      einde - begin < 2 || einde - begin > MaxTegelBytes || !tegelBestand.seek(begin)) return nullptr;
+  uint8_t* tegelData = tegelJpeg + tegelJpegKopBytes;
+  if (tegelBestand.read(tegelData, einde - begin) != einde - begin) return nullptr;
+  const bool heeftEigenKop = leesGroteEndian16(tegelData) == 0xFFD8;
+  if (!heeftEigenKop && !tegelJpegKopBytes) return nullptr;
+  const uint8_t* jpeg = heeftEigenKop ? tegelData : tegelJpeg;
+  const uint32_t jpegBytes = einde - begin + (heeftEigenKop ? 0 : tegelJpegKopBytes);
+
+  tegelCache[vervang] = {};
+  tegelDoel = tegelPixels + vervang * TegelPixels;
+  memset(tegelDoel, 0, TegelPixels);
+  TJpgDec.setJpgScale(1);
+  TJpgDec.setCallback(bewaarTegelBlok);
+  if (TJpgDec.drawJpg(0, 0, jpeg, jpegBytes) != JDR_OK) return nullptr;
+  tegelCache[vervang] = {index, tegelGebruik};
+  return tegelDoel;
+}
+
+void tekenTegel(const uint8_t* tegel, int bronX, int bronY, int bronBreedte, int bronHoogte) {
+  const int links = max(0, weergave.x + schaalBlokgrens(bronX, bronBreedte, weergave.breedte));
+  const int boven = max(0, weergave.y + schaalBlokgrens(bronY, bronHoogte, weergave.hoogte));
+  const int rechts = min(int(scherm.width()), weergave.x +
+      schaalBlokgrens(min(bronX + TegelMaat, bronBreedte), bronBreedte, weergave.breedte));
+  const int onder = min(int(scherm.height()), weergave.y +
+      schaalBlokgrens(min(bronY + TegelMaat, bronHoogte), bronHoogte, weergave.hoogte));
+  if (links >= rechts || boven >= onder) return;
+  if (!tegel) {
+    scherm.fillRect(links, boven, rechts - links, onder - boven, ST77XX_BLACK);
+    return;
+  }
+
+  int kolommen[320];
+  uint16_t rij[320];
+  for (int x = links; x < rechts; ++x) {
+    kolommen[x - links] = (x - weergave.x) * bronBreedte / weergave.breedte - bronX;
+  }
+  scherm.startWrite();
+  scherm.setAddrWindow(links, boven, rechts - links, onder - boven);
+  for (int y = boven; y < onder; ++y) {
+    const int tegelY = (y - weergave.y) * bronHoogte / weergave.hoogte - bronY;
+    const uint8_t* bronRij = tegel + tegelY * TegelMaat;
+    for (int x = 0; x < rechts - links; ++x) rij[x] = tegelPalet[bronRij[kolommen[x]]];
+    scherm.writePixels(rij, rechts - links);
+  }
+  scherm.endWrite();
+}
+
+void tekenTegelkaart() {
+  int schaal = 1;
+  while (schaal < kaart.basisschaal && (kaart.breedte / schaal > weergave.breedte ||
+         kaart.hoogte / schaal > weergave.hoogte)) schaal *= 2;
+  const int bronBreedte = kaart.breedte / schaal;
+  const int bronHoogte = kaart.hoogte / schaal;
+  const int schermBreedte = scherm.width();
+  const int schermHoogte = scherm.height();
+  const int links = constrain(weergave.x, 0, schermBreedte);
+  const int boven = constrain(weergave.y, 0, schermHoogte);
+  const int rechts = constrain(weergave.x + weergave.breedte, 0, schermBreedte);
+  const int onder = constrain(weergave.y + weergave.hoogte, 0, schermHoogte);
+
+  if (boven) scherm.fillRect(0, 0, schermBreedte, boven, ST77XX_BLACK);
+  if (onder < schermHoogte) scherm.fillRect(0, onder, schermBreedte, schermHoogte - onder, ST77XX_BLACK);
+  if (links) scherm.fillRect(0, boven, links, onder - boven, ST77XX_BLACK);
+  if (rechts < schermBreedte) scherm.fillRect(rechts, boven, schermBreedte - rechts, onder - boven, ST77XX_BLACK);
+
+  if (links < rechts && boven < onder) {
+    const int kolommen = aantalTegels(bronBreedte);
+    const int eerste = eersteTegel(kaart.breedte, kaart.hoogte, schaal);
+    const int vanX = (links - weergave.x) * bronBreedte / weergave.breedte / TegelMaat;
+    const int totX = (rechts - 1 - weergave.x) * bronBreedte / weergave.breedte / TegelMaat;
+    const int vanY = (boven - weergave.y) * bronHoogte / weergave.hoogte / TegelMaat;
+    const int totY = (onder - 1 - weergave.y) * bronHoogte / weergave.hoogte / TegelMaat;
+    bool getekend[6][7] = {};
+    ++tegelGebruik;
+    // Teken cachetreffers eerst, zodat nieuwe tegels die niet verdringen.
+    for (bool alleenCache : {true, false}) {
+      for (int y = vanY; y <= totY; ++y) {
+        for (int x = vanX; x <= totX; ++x) {
+          bool& klaar = getekend[y - vanY][x - vanX];
+          if (klaar) continue;
+          const uint8_t* tegel = laadTegel(eerste + y * kolommen + x, alleenCache);
+          if (!tegel && alleenCache) continue;
+          tekenTegel(tegel, x * TegelMaat, y * TegelMaat, bronBreedte, bronHoogte);
+          klaar = true;
+        }
+      }
+    }
+  }
+  tekenKaartlagen();
+}
+
 void laadKaart(int beginZoom) {
   if (!LittleFS.begin()) {
     toonFout("LittleFS niet geladen");
@@ -481,13 +752,32 @@ void laadKaart(int beginZoom) {
     return;
   }
 
-  TJpgDec.setCallback(tekenJpegBlok);
-  const char* foutmelding = "Geen bruikbare JPEG";
-  for (File bestand = hoofdmap.openNextFile(); bestand;
-       bestand = hoofdmap.openNextFile()) {
-    if (bestand.isDirectory()) {
-      continue;
+  bool tegelbestandGevonden = false;
+  for (File bestand = hoofdmap.openNextFile(); bestand; bestand = hoofdmap.openNextFile()) {
+    if (bestand.isDirectory()) continue;
+
+    const String kaartpad = bestand.path();
+    if (leesTegelkaart(bestand, kaartpad)) {
+      rasterAan = true;
+      weergave = {};
+      stelZoomIn(beginZoom);
+      tekenTegelkaart();
+      return;
     }
+    if (kaartpad.endsWith(".rdmap")) {
+      tegelbestandGevonden = true;
+      Serial.printf("Tegelbestand onbruikbaar: %s (%lu bytes)\n", kaartpad.c_str(),
+                    static_cast<unsigned long>(bestand.size()));
+    }
+  }
+
+  Serial.println(tegelbestandGevonden ? "Geen leesbare tegelkaart in LittleFS."
+                                     : "Geen tegelkaart gevonden in LittleFS.");
+  hoofdmap.rewindDirectory();
+  TJpgDec.setCallback(tekenJpegBlok);
+  const char* foutmelding = "Geen bruikbare kaart";
+  for (File bestand = hoofdmap.openNextFile(); bestand; bestand = hoofdmap.openNextFile()) {
+    if (bestand.isDirectory()) continue;
 
     const String kaartpad = bestand.path();
     bestand.close();
@@ -510,13 +800,17 @@ void laadKaart(int beginZoom) {
       continue;
     }
 
+    Serial.printf("JPEG-weergave: %s\n", kaartpad.c_str());
     kaart = {kaartpad, breedte, hoogte, schaal, leesRasterGegevens(kaartpad, breedte, hoogte)};
     rasterAan = heeftRdKaart();
     weergave = {};
     stelZoomIn(beginZoom);
+    if (laadKaartVoorbeeld()) {
+      tekenKaartVoorbeeld();
+      return;
+    }
     if (tekenKaart(true)) {
-      hoofdmap.close();
-      laadKaartVoorbeeld();
+      Serial.println("Geen kaartbuffer beschikbaar. De kaart wordt rechtstreeks uit JPEG getekend.");
       return;
     }
   }
@@ -527,6 +821,7 @@ void laadKaart(int beginZoom) {
 
 void setup() {
   Serial.begin(115200);
+  Serial.println("Kaartdisplay: tegelkaart heeft voorrang.");
   SPI.begin(SchermSck, -1, SchermMosi, SchermCs);
   scherm.init(240, 320);
   scherm.setRotation(1);
@@ -538,29 +833,53 @@ void setup() {
   Serial.printf("1 t/m %d: zoom | W, A, S, D: bewegen | G: raster\n", HoogsteZoom);
 }
 
+int leesSerieleOpdracht(int& gevraagdeZoom) {
+  constexpr unsigned long PauzeNaCijferMs = 50;
+  static int zoomInvoer = -1;
+  static unsigned long laatsteCijfer = 0;
+
+  int volgend = Serial.peek();
+  while (volgend >= '0' && volgend <= '9') {
+    // Stop met optellen zodra het getal buiten bereik ligt.
+    if (zoomInvoer <= HoogsteZoom) {
+      zoomInvoer = max(0, zoomInvoer) * 10 + volgend - '0';
+    }
+    Serial.read();
+    laatsteCijfer = millis();
+    volgend = Serial.peek();
+  }
+
+  if (zoomInvoer >= 0) {
+    // Ook invoer zonder regeleinde werkt na een korte pauze.
+    if (volgend < 0 && millis() - laatsteCijfer < PauzeNaCijferMs) return 0;
+    if (zoomInvoer >= 1 && zoomInvoer <= HoogsteZoom) {
+      gevraagdeZoom = zoomInvoer;
+    } else {
+      Serial.printf("Kies een zoomniveau van 1 t/m %d.\n", HoogsteZoom);
+    }
+    zoomInvoer = -1;
+    return 0;
+  }
+
+  return volgend < 0 ? 0 : tolower(Serial.read());
+}
+
 void loop() {
   int wielZoom = 0;
 #if defined(CONFIG_IDF_TARGET_ESP32)
   wielZoom = leesZoomwiel();
 #endif
-  const bool serieleInvoer = Serial.available();
-  if (!serieleInvoer && !wielZoom) {
-    if (scherpTekenenGepland && millis() - tijdLaatsteBeeld >= WachttijdScherpeKaart) {
-      scherpTekenenGepland = false;
-      if (!tekenKaart(false)) toonFout("JPEG onleesbaar");
-    }
-    return;
-  }
-  const int opdracht = serieleInvoer ? tolower(Serial.read()) : 0;
-  if (kaart.pad.isEmpty()) {
+  int serieleZoom = 0;
+  const int opdracht = leesSerieleOpdracht(serieleZoom);
+  if (kaart.pad.isEmpty() || (!opdracht && !serieleZoom && !wielZoom)) {
     return;
   }
 
   const int oudeZoom = zoomNiveau;
   const int oudeX = weergave.x;
   const int oudeY = weergave.y;
-  if (opdracht >= '1' && opdracht <= '0' + HoogsteZoom) {
-    stelZoomIn(opdracht - '0');
+  if (serieleZoom) {
+    stelZoomIn(serieleZoom);
   } else {
     if (wielZoom && wielZoom != zoomNiveau) {
       stelZoomIn(wielZoom);
@@ -594,13 +913,11 @@ void loop() {
 
   begrensKaartpositie();
   if (zoomNiveau != oudeZoom || weergave.x != oudeX || weergave.y != oudeY || (opdracht == 'g' && heeftRdKaart())) {
-    const bool wisScherm = zoomNiveau != oudeZoom &&
-                           (weergave.breedte < scherm.width() || weergave.hoogte < scherm.height());
-    if (kaartVoorbeeld) {
+    if (tegelBestand) {
+      tekenTegelkaart();
+    } else if (kaartVoorbeeld) {
       tekenKaartVoorbeeld();
-      tijdLaatsteBeeld = millis();
-      scherpTekenenGepland = true;
-    } else if (!tekenKaart(wisScherm)) {
+    } else if (!tekenKaart(true)) {
       toonFout("JPEG onleesbaar");
       return;
     }

@@ -28,7 +28,13 @@
   </head>
   <body>
     <main>
-      <h1>Kaartgenerator v3</h1>
+      <header class="paginakop">
+        <h1>Kaartgenerator v3</h1>
+        <button id="nachtstand" type="button" role="switch" aria-checked="false" aria-label="Nachtstand" title="Nachtstand">
+          <span class="thema-zon" aria-hidden="true">&#x2600;&#xFE0E;</span>
+          <span class="thema-maan" aria-hidden="true">&#x263E;</span>
+        </button>
+      </header>
       <div class="kaartindeling">
         <section class="tekengebied" aria-labelledby="tekenkaart-titel">
           <h2 id="tekenkaart-titel">Hoekpunten op de kaart</h2>
@@ -44,7 +50,20 @@
             hidden
           ></div>
           <p id="tekenkaart-status" role="status" hidden></p>
-          <p>Geschatte oppervlakte <strong><output id="oppervlakte">—</output></strong></p>
+          <dl class="kaartmaten">
+            <div>
+              <dt>Geschatte oppervlakte</dt>
+              <dd><output id="oppervlakte">—</output></dd>
+            </div>
+            <div>
+              <dt>Max. breedte</dt>
+              <dd><output id="kaartbreedte">—</output></dd>
+            </div>
+            <div>
+              <dt>Max. hoogte</dt>
+              <dd><output id="kaarthoogte">—</output></dd>
+            </div>
+          </dl>
           <div class="acties">
             <button type="submit" form="hoekpunt-formulier">Toon kaart</button>
             <button id="verwijder-hoekpunt" type="button">
@@ -163,27 +182,7 @@
             <button id="voeg-hoekpunt-toe" type="button">
               Hoekpunt toevoegen
             </button>
-            <button id="willekeurige-rechthoek" type="button">
-              Willekeurige rechthoek
-            </button>
           </div>
-          <fieldset class="verplaatsing">
-            <legend>Verplaats alle hoekpunten (5 m per klik)</legend>
-            <div id="verplaats-pijltjes" class="pijltjes">
-              <button type="button" data-noord="5" aria-label="Naar het noorden">
-                ↑
-              </button>
-              <button type="button" data-oost="-5" aria-label="Naar het westen">
-                ←
-              </button>
-              <button type="button" data-noord="-5" aria-label="Naar het zuiden">
-                ↓
-              </button>
-              <button type="button" data-oost="5" aria-label="Naar het oosten">
-                →
-              </button>
-            </div>
-          </fieldset>
         </form>
       </div>
       <section
@@ -195,6 +194,7 @@
         <div class="acties kaart-formaat">
           <label for="kaartresolutie">Bestandsresolutie</label>
           <select id="kaartresolutie" aria-describedby="kaartresolutie-uitleg">
+            <option value="auto" selected>Automatisch</option>
             <option value="320x240">320 × 240 pixels (1×)</option>
             <option value="640x480">640 × 480 pixels (2×)</option>
             <option value="1280x960">1280 × 960 pixels (4×)</option>
@@ -202,7 +202,7 @@
             <option value="5120x3840">5120 × 3840 pixels (16×)</option>
           </select>
         </div>
-        <p id="kaartresolutie-uitleg">De factor geldt voor de breedte en hoogte ten opzichte van 320 × 240. SVG schaalt onafhankelijk. JPEG voor ESP32 toont minstens 3 bij 3 vakken van 100 m rond het gekozen gebied.</p>
+        <p id="kaartresolutie-uitleg">Automatisch kiest 2560 × 1920 pixels voor een tegelkaart en 320 × 240 voor andere rasterbestanden. De tegelkaart toont minstens 3 bij 3 vakken van 100 m.</p>
         <div class="bronkaarten">
           <figure class="bronkaart">
             <figcaption>PDOK-zomerfoto</figcaption>
@@ -225,11 +225,11 @@
             <div class="acties kaart-formaat">
               <label for="luchtfoto-formaat">Bestandsformaat</label>
               <select id="luchtfoto-formaat" aria-label="Bestandsformaat zomerfoto">
-                <option value="esp32-jpeg">JPEG voor ESP32</option>
-                <option value="jpeg">JPEG</option>
-                <option value="png">PNG</option>
-                <option value="webp">WebP</option>
-                <option value="bmp">BMP</option>
+                <option value="esp32-tegels" selected>Tegelkaart (.rdmap)</option>
+                <option value="jpeg">JPEG (.jpg)</option>
+                <option value="png">PNG (.png)</option>
+                <option value="webp">WebP (.webp)</option>
+                <option value="bmp">BMP (.bmp)</option>
                 <option value="bin">RGB565 (.bin)</option>
               </select>
               <button id="download-luchtfoto" class="kaart-download" type="button" disabled>
@@ -258,11 +258,11 @@
             <div class="acties kaart-formaat">
               <label for="winterluchtfoto-formaat">Bestandsformaat</label>
               <select id="winterluchtfoto-formaat" aria-label="Bestandsformaat winterfoto">
-                <option value="esp32-jpeg">JPEG voor ESP32</option>
-                <option value="jpeg">JPEG</option>
-                <option value="png">PNG</option>
-                <option value="webp">WebP</option>
-                <option value="bmp">BMP</option>
+                <option value="esp32-tegels" selected>Tegelkaart (.rdmap)</option>
+                <option value="jpeg">JPEG (.jpg)</option>
+                <option value="png">PNG (.png)</option>
+                <option value="webp">WebP (.webp)</option>
+                <option value="bmp">BMP (.bmp)</option>
                 <option value="bin">RGB565 (.bin)</option>
               </select>
               <button id="download-winterluchtfoto" class="kaart-download" type="button" disabled>
@@ -291,11 +291,11 @@
             <div class="acties kaart-formaat">
               <label for="straatkaart-formaat">Bestandsformaat</label>
               <select id="straatkaart-formaat" aria-label="Bestandsformaat straatkaart">
-                <option value="esp32-jpeg">JPEG voor ESP32</option>
-                <option value="jpeg">JPEG</option>
-                <option value="png">PNG</option>
-                <option value="webp">WebP</option>
-                <option value="svg">SVG</option>
+                <option value="esp32-tegels" selected>Tegelkaart (.rdmap)</option>
+                <option value="jpeg">JPEG (.jpg)</option>
+                <option value="png">PNG (.png)</option>
+                <option value="webp">WebP (.webp)</option>
+                <option value="svg">SVG (.svg)</option>
               </select>
               <button id="download-straatkaart" class="kaart-download" type="button" disabled>
                 Download straatkaart

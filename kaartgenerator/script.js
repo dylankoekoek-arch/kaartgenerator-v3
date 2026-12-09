@@ -525,16 +525,18 @@ function startDownload(bestand, naam) {
 async function downloadKaart(kaart) {
   const keuze = kaart.formaat.value;
   if (keuze === "svg") return downloadStraatkaartSvg(kaart);
-  const voorEsp32 = keuze === "esp32-jpeg";
-  const formaat = voorEsp32 ? "jpeg" : keuze;
+  const tegelkaart = keuze === "esp32-tegels";
+  const formaat = tegelkaart ? "jpeg" : keuze;
 
   if (!kaart.uitsnede || kaart.rasterAanvraag) return;
 
-  const maat = kaartresolutie.value;
+  const maat = kaartresolutie.value === "auto"
+    ? (tegelkaart ? "2560x1920" : "320x240")
+    : kaartresolutie.value;
   const [breedte, hoogte] = maat.split("x").map(Number);
   const resolutie = { breedte, hoogte };
-  if (voorEsp32 && (breedte > 2560 || hoogte > 1920)) {
-    kaart.status.textContent = "Kies voor de ESP32 een resolutie van maximaal 2560 × 1920 pixels.";
+  if (tegelkaart && (breedte > 2560 || hoogte > 1920)) {
+    kaart.status.textContent = "Kies voor de tegelkaart een resolutie van maximaal 2560 × 1920 pixels.";
     return;
   }
   const aanvraag = new AbortController();
@@ -545,10 +547,10 @@ async function downloadKaart(kaart) {
 
   try {
     kaart.status.textContent = "Kaart voor download ophalen…";
-    const kaartvenster = voorEsp32
+    const kaartvenster = tegelkaart
       ? berekenEsp32Kaartvenster(getoondKaartvenster)
       : getoondKaartvenster;
-    const raster = voorEsp32 ? {} : leesRasterinstelling(kaartvenster);
+    const raster = tegelkaart ? {} : leesRasterinstelling(kaartvenster);
     const labelMaat = raster.afstandX
       ? Math.round(rasterLabelMaat * resolutie.breedte / 320)
       : 0;
@@ -563,7 +565,7 @@ async function downloadKaart(kaart) {
     const pen = afbeelding.getContext("2d");
     const pad = maakGrenspad(venster.schermpunten);
     pen.save();
-    if (!voorEsp32) pen.clip(pad);
+    if (!tegelkaart) pen.clip(pad);
     await tekenKaarttegels(pen, kaart.bron, venster, signal);
     tekenRaster(pen, venster.kaartvlak, raster);
     pen.restore();
@@ -572,10 +574,16 @@ async function downloadKaart(kaart) {
     tekenBronvermelding(pen, afbeelding.width, kaart.bronvermelding);
 
     foutmelding = "Dit formaat kon niet worden opgeslagen. Kies een ander bestandsformaat.";
-    const bestand = await maakRasterbestand(afbeelding, formaat);
-    const exportbestand = voorEsp32 ? await voegRdRasterGegevensToe(bestand, venster) : bestand;
+    let exportbestand;
+    if (tegelkaart) {
+      kaart.status.textContent = "Tegelkaart maken…";
+      foutmelding = "De tegelkaart kon niet worden gemaakt. Probeer een lagere resolutie.";
+      exportbestand = await maakEsp32Tegelkaart(afbeelding, venster, signal);
+    } else {
+      exportbestand = await maakRasterbestand(afbeelding, formaat);
+    }
     if (signal.aborted) return;
-    const extensie = formaat === "jpeg" ? "jpg" : formaat;
+    const extensie = tegelkaart ? "rdmap" : (formaat === "jpeg" ? "jpg" : formaat);
     const naam = maat === "320x240" ? "kaart" : `kaart-${maat}`;
     startDownload(exportbestand, `${naam}.${extensie}`);
     foutmelding = "";
@@ -648,11 +656,12 @@ const sjabloon = document.querySelector("#hoekpunt-sjabloon");
 const toevoegknop = document.querySelector("#voeg-hoekpunt-toe");
 const verwijderknop = document.querySelector("#verwijder-hoekpunt");
 const wisknop = document.querySelector("#wis-hoekpunten");
-const rechthoekknop = document.querySelector("#willekeurige-rechthoek");
-const pijltjes = document.querySelector("#verplaats-pijltjes");
 const resultaat = document.querySelector("#resultaat");
 const oppervlakte = document.querySelector("#oppervlakte");
 const oppervlakteGetal = new Intl.NumberFormat("nl-NL", { maximumFractionDigits: 0 });
+const kaartbreedte = document.querySelector("#kaartbreedte");
+const kaarthoogte = document.querySelector("#kaarthoogte");
+const lengteGetal = new Intl.NumberFormat("nl-NL", { maximumFractionDigits: 3 });
 const luchtfotoCanvas = document.querySelector("#grens");
 const kaartvergelijking = document.querySelector("#kaartvergelijking");
 const kaartresolutie = document.querySelector("#kaartresolutie");
@@ -823,7 +832,7 @@ function werkDownloadknopBij(kaart, raster = leesRasterinstelling(getoondKaartve
   const downloadKlaar = kaart.formaat.value === "svg"
     ? getoondKaartvenster && kaart.svgSignaal !== kaartAanvraag.signal
     : kaart.uitsnede;
-  const rasterFout = kaart.formaat.value !== "esp32-jpeg" && raster.fout;
+  const rasterFout = kaart.formaat.value !== "esp32-tegels" && raster.fout;
   kaart.downloadknop.disabled = Boolean(rasterFout || kaart.rasterAanvraag || !downloadKlaar);
 }
 
@@ -916,7 +925,7 @@ function tekenHoekpuntenOpKaart(invoervelden, pasKaartAan) {
         // Werk de vorm bij zonder de markering tijdens het slepen te vervangen.
         invoer.value = formateerKaartpunt(markering.getLatLng());
         vorm?.setLatLngs(leesKaartpunten());
-        werkOppervlakteBij(invoervelden);
+        werkKaartmatenBij(invoervelden);
         if (rasterSchakelaar.checked) werkRasterBij();
       },
     });
@@ -946,7 +955,7 @@ function werkHoekpuntenBij(pasKaartAan = false) {
     invoervelden.length === 3 && invoervelden.every((veld) => !veld.value.trim());
   wisVoorbeeld();
   tekenHoekpuntenOpKaart(invoervelden, pasKaartAan);
-  werkOppervlakteBij(invoervelden);
+  werkKaartmatenBij(invoervelden);
   werkRasterBij();
 }
 
@@ -976,7 +985,7 @@ function startTekenkaart() {
       ? "De tekenkaart is niet beschikbaar. Vul de coördinaten handmatig in."
       : rdFout;
     status.hidden = false;
-    werkOppervlakteBij(haalHoekpuntveldenOp());
+    werkKaartmatenBij(haalHoekpuntveldenOp());
     return;
   }
 
@@ -1095,74 +1104,21 @@ function leesKaartvenster(invoervelden) {
   return kaartvenster;
 }
 
-function werkOppervlakteBij(invoervelden) {
+function werkKaartmatenBij(invoervelden) {
   try {
-    const { schermpunten, metersPerPixel } = leesKaartvenster(invoervelden);
+    const { schermpunten, metersPerPixel, bbox: [west, zuid, oost, noord] } = leesKaartvenster(invoervelden);
     const vierkantePixels = Math.abs(berekenDubbeleOppervlakte(schermpunten)) / 2;
     const vierkanteMeters = vierkantePixels * metersPerPixel ** 2;
     oppervlakte.value = vierkanteMeters < 1
       ? "< 1 m²"
       : `${oppervlakteGetal.format(vierkanteMeters)} m²`;
+    kaartbreedte.value = `${lengteGetal.format((oost - west) / 1000)} km`;
+    kaarthoogte.value = `${lengteGetal.format((noord - zuid) / 1000)} km`;
   } catch {
     oppervlakte.value = "—";
+    kaartbreedte.value = "—";
+    kaarthoogte.value = "—";
   }
-}
-
-function vulWillekeurigeRechthoekIn() {
-  // Kleine gebieden rond deze stadscentra blijven binnen Nederland.
-  const stadscentra = [
-    [52.09, 5.12], // Utrecht
-    [53.22, 6.57], // Groningen
-    [51.44, 5.48], // Eindhoven
-    [51.98, 5.91], // Arnhem
-    [52.52, 6.09], // Zwolle
-    [51.56, 5.08], // Tilburg
-  ];
-  const stad = stadscentra[Math.floor(Math.random() * stadscentra.length)];
-  const [middenBreedte, middenLengte] = stad.map(
-    (graad) => graad + (Math.random() - 0.5) * 0.02,
-  );
-
-  const noord = middenBreedte + 0.001;
-  const zuid = middenBreedte - 0.001;
-  const west = middenLengte - 0.002;
-  const oost = middenLengte + 0.002;
-  const punten = [
-    [noord, west],
-    [noord, oost],
-    [zuid, oost],
-    [zuid, west],
-  ];
-
-  const rijen = punten.map(([breedte, lengte], index) =>
-    maakHoekpuntRij(index + 1, `${breedte.toFixed(6)}, ${lengte.toFixed(6)}`),
-  );
-  velden.replaceChildren(...rijen);
-  werkHoekpuntenBij(true);
-}
-
-function verplaatsHoekpunten(noordMeter, oostMeter) {
-  const invoervelden = haalHoekpuntveldenOp();
-  const punten = leesHoekpunten(invoervelden);
-  const verplaatst = punten.map((punt) => {
-    const [x, y] = naarRdPunt(punt);
-    return naarGpsPunt([x + oostMeter, y + noordMeter]);
-  });
-  if (
-    verplaatst.some(
-      ([breedtegraad, lengtegraad]) =>
-        Math.abs(breedtegraad) > 90 || Math.abs(lengtegraad) > 180,
-    )
-  ) {
-    throw new Error(
-      "Een of meer hoekpunten vallen na het verplaatsen buiten het geldige bereik.",
-    );
-  }
-
-  invoervelden.forEach((veld, index) => {
-    veld.value = verplaatst[index].join(", ");
-  });
-  werkHoekpuntenBij();
 }
 
 function verwijderLaatsteHoekpunt() {
@@ -1189,17 +1145,6 @@ function wisHoekpunten() {
   werkHoekpuntenBij();
 }
 
-function verwerkVerplaatspijl(event) {
-  const knop = event.target.closest("button");
-  if (!knop) return;
-  const { noord = "0", oost = "0" } = knop.dataset;
-  try {
-    verplaatsHoekpunten(Number(noord), Number(oost));
-  } catch (fout) {
-    resultaat.textContent = fout.message;
-  }
-}
-
 function toonKaartvergelijking(kaartvenster) {
   kaartvergelijking.hidden = false;
   getoondKaartvenster = kaartvenster;
@@ -1221,10 +1166,8 @@ function verwerkFormulier(event) {
 }
 
 toevoegknop.addEventListener("click", voegHoekpuntToe);
-rechthoekknop.addEventListener("click", vulWillekeurigeRechthoekIn);
 verwijderknop.addEventListener("click", verwijderLaatsteHoekpunt);
 wisknop.addEventListener("click", wisHoekpunten);
-pijltjes.addEventListener("click", verwerkVerplaatspijl);
 formulier.addEventListener("input", () => werkHoekpuntenBij());
 formulier.addEventListener("submit", verwerkFormulier);
 rasterSchakelaar.addEventListener("change", werkRasterBij);
@@ -1245,5 +1188,34 @@ for (const kaart of kaarten) {
   });
   kaart.downloadknop.addEventListener("click", () => downloadKaart(kaart));
 }
+
+const nachtstandKnop = document.querySelector("#nachtstand");
+const nachtstandVoorkeur = window.matchMedia("(prefers-color-scheme: dark)");
+const nachtstandOpslagsleutel = "kaartgenerator-nachtstand";
+let gekozenThema;
+try {
+  gekozenThema = localStorage.getItem(nachtstandOpslagsleutel);
+} catch {
+  // De lokale pagina blijft bruikbaar als opslag is geblokkeerd.
+}
+
+function werkNachtstandBij() {
+  const donker = gekozenThema === "donker" ||
+    (gekozenThema !== "licht" && nachtstandVoorkeur.matches);
+  document.documentElement.dataset.thema = donker ? "donker" : "licht";
+  nachtstandKnop.setAttribute("aria-checked", String(donker));
+}
+
+nachtstandKnop.addEventListener("click", () => {
+  gekozenThema = document.documentElement.dataset.thema === "donker" ? "licht" : "donker";
+  werkNachtstandBij();
+  try {
+    localStorage.setItem(nachtstandOpslagsleutel, gekozenThema);
+  } catch {
+    // De keuze geldt ook zonder opslag voor de geopende pagina.
+  }
+});
+nachtstandVoorkeur.addEventListener("change", werkNachtstandBij);
+werkNachtstandBij();
 
 startTekenkaart();
