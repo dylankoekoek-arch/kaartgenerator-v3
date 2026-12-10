@@ -192,17 +192,25 @@
       >
         <h2 id="vergelijking-titel">Uitgeknipte kaarten</h2>
         <div class="acties kaart-formaat">
-          <label for="kaartresolutie">Bestandsresolutie</label>
-          <select id="kaartresolutie" aria-describedby="kaartresolutie-uitleg">
-            <option value="auto" selected>Automatisch</option>
-            <option value="320x240">320 × 240 pixels (1×)</option>
-            <option value="640x480">640 × 480 pixels (2×)</option>
-            <option value="1280x960">1280 × 960 pixels (4×)</option>
-            <option value="2560x1920">2560 × 1920 pixels (8×)</option>
-            <option value="5120x3840">5120 × 3840 pixels (16×)</option>
-          </select>
+          <label for="kaartformaat">
+            Bestandstype
+            <select id="kaartformaat">
+              <option value="rdmap" selected>Tegelkaart (.rdmap)</option>
+              <option value="jpg">JPG (.jpg)</option>
+            </select>
+          </label>
+          <label for="kaartresolutie">
+            Resolutie
+            <select id="kaartresolutie" aria-describedby="kaartresolutie-uitleg">
+              <option value="auto" selected>Automatisch</option>
+              <option value="320x240">320 × 240 pixels (1×)</option>
+              <option value="640x480">640 × 480 pixels (2×)</option>
+              <option value="1280x960">1280 × 960 pixels (4×)</option>
+              <option value="2560x1920">2560 × 1920 pixels (8×)</option>
+            </select>
+          </label>
         </div>
-        <p id="kaartresolutie-uitleg">Automatisch kiest 2560 × 1920 pixels voor een tegelkaart en 320 × 240 voor andere rasterbestanden. De tegelkaart toont minstens 3 bij 3 vakken van 100 m.</p>
+        <p id="kaartresolutie-uitleg">Automatisch kiest 2560 × 1920 voor een tegelkaart en 320 × 240 voor JPG.</p>
         <div class="bronkaarten">
           <figure class="bronkaart">
             <figcaption>PDOK-zomerfoto</figcaption>
@@ -223,15 +231,6 @@
             </p>
             <p id="luchtfoto-status" role="status"></p>
             <div class="acties kaart-formaat">
-              <label for="luchtfoto-formaat">Bestandsformaat</label>
-              <select id="luchtfoto-formaat" aria-label="Bestandsformaat zomerfoto">
-                <option value="esp32-tegels" selected>Tegelkaart (.rdmap)</option>
-                <option value="jpeg">JPEG (.jpg)</option>
-                <option value="png">PNG (.png)</option>
-                <option value="webp">WebP (.webp)</option>
-                <option value="bmp">BMP (.bmp)</option>
-                <option value="bin">RGB565 (.bin)</option>
-              </select>
               <button id="download-luchtfoto" class="kaart-download" type="button" disabled>
                 Download zomerfoto
               </button>
@@ -256,15 +255,6 @@
             </p>
             <p id="winterluchtfoto-status" role="status"></p>
             <div class="acties kaart-formaat">
-              <label for="winterluchtfoto-formaat">Bestandsformaat</label>
-              <select id="winterluchtfoto-formaat" aria-label="Bestandsformaat winterfoto">
-                <option value="esp32-tegels" selected>Tegelkaart (.rdmap)</option>
-                <option value="jpeg">JPEG (.jpg)</option>
-                <option value="png">PNG (.png)</option>
-                <option value="webp">WebP (.webp)</option>
-                <option value="bmp">BMP (.bmp)</option>
-                <option value="bin">RGB565 (.bin)</option>
-              </select>
               <button id="download-winterluchtfoto" class="kaart-download" type="button" disabled>
                 Download winterfoto
               </button>
@@ -289,19 +279,10 @@
             </p>
             <p id="straatkaart-status" role="status"></p>
             <div class="acties kaart-formaat">
-              <label for="straatkaart-formaat">Bestandsformaat</label>
-              <select id="straatkaart-formaat" aria-label="Bestandsformaat straatkaart">
-                <option value="esp32-tegels" selected>Tegelkaart (.rdmap)</option>
-                <option value="jpeg">JPEG (.jpg)</option>
-                <option value="png">PNG (.png)</option>
-                <option value="webp">WebP (.webp)</option>
-                <option value="svg">SVG (.svg)</option>
-              </select>
               <button id="download-straatkaart" class="kaart-download" type="button" disabled>
                 Download straatkaart
               </button>
             </div>
-            <p id="straatkaart-export-status" role="status"></p>
           </figure>
         </div>
       </section>

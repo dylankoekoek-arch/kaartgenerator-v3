@@ -387,17 +387,13 @@ function tekenKaart(canvas, kaartvenster, afbeelding, raster) {
   return uitsnede;
 }
 
-function maakDownloadCanvas(formaat, resolutie) {
+function maakDownloadCanvas(resolutie) {
   const afbeelding = document.createElement("canvas");
   afbeelding.width = resolutie.breedte;
   afbeelding.height = resolutie.hoogte;
   const pen = afbeelding.getContext("2d");
-
-  // Deze formaten ondersteunen geen transparantie buiten de veldgrens.
-  if (formaat === "jpeg" || formaat === "bin" || formaat === "bmp") {
-    pen.fillStyle = "#000000";
-    pen.fillRect(0, 0, afbeelding.width, afbeelding.height);
-  }
+  pen.fillStyle = "#000000";
+  pen.fillRect(0, 0, afbeelding.width, afbeelding.height);
   return afbeelding;
 }
 
@@ -442,18 +438,17 @@ function berekenEsp32Kaartvenster(kaartvenster) {
   };
 }
 
-function berekenDownloadvenster(kaartvenster, resolutie, labelMaat) {
+function berekenDownloadvenster(kaartvenster, resolutie) {
   const [links, boven, breedte, hoogte] = kaartvenster.kaartvlak;
-  const kaartbreedte = resolutie.breedte - labelMaat;
-  const kaarthoogte = resolutie.hoogte - labelMaat;
-  // Reserveer pixels voor de rode omtrek en rasterlabels.
+  const { breedte: kaartbreedte, hoogte: kaarthoogte } = resolutie;
+  // Reserveer pixels voor de rode omtrek.
   const schaal = Math.min(
     (kaartbreedte - 4) / breedte,
     (kaarthoogte - 4) / hoogte,
   );
   const pixelbreedte = Math.max(1, Math.round(breedte * schaal));
   const pixelhoogte = Math.max(1, Math.round(hoogte * schaal));
-  const x = labelMaat + Math.floor((kaartbreedte - pixelbreedte) / 2);
+  const x = Math.floor((kaartbreedte - pixelbreedte) / 2);
   const y = Math.floor((kaarthoogte - pixelhoogte) / 2);
   return {
     bbox: kaartvenster.bbox,
@@ -523,69 +518,44 @@ function startDownload(bestand, naam) {
 }
 
 async function downloadKaart(kaart) {
-  const keuze = kaart.formaat.value;
-  if (keuze === "svg") return downloadStraatkaartSvg(kaart);
-  const tegelkaart = keuze === "esp32-tegels";
-  const formaat = tegelkaart ? "jpeg" : keuze;
-
   if (!kaart.uitsnede || kaart.rasterAanvraag) return;
 
+  const tegelkaart = kaartformaat.value === "rdmap";
   const maat = kaartresolutie.value === "auto"
     ? (tegelkaart ? "2560x1920" : "320x240")
     : kaartresolutie.value;
   const [breedte, hoogte] = maat.split("x").map(Number);
   const resolutie = { breedte, hoogte };
-  if (tegelkaart && (breedte > 2560 || hoogte > 1920)) {
-    kaart.status.textContent = "Kies voor de tegelkaart een resolutie van maximaal 2560 × 1920 pixels.";
+  if (breedte > 2560 || hoogte > 1920) {
+    kaart.status.textContent = "Kies maximaal 2560 × 1920 pixels.";
     return;
   }
   const aanvraag = new AbortController();
   kaart.rasterAanvraag = aanvraag;
   werkDownloadknopBij(kaart);
   const { signal } = aanvraag;
-  let foutmelding = "De kaart voor deze resolutie kon niet worden opgehaald. Probeer het opnieuw.";
+  let foutmelding = "Kaart ophalen mislukt. Probeer het opnieuw.";
 
   try {
-    kaart.status.textContent = "Kaart voor download ophalen…";
-    const kaartvenster = tegelkaart
-      ? berekenEsp32Kaartvenster(getoondKaartvenster)
-      : getoondKaartvenster;
-    const raster = tegelkaart ? {} : leesRasterinstelling(kaartvenster);
-    const labelMaat = raster.afstandX
-      ? Math.round(rasterLabelMaat * resolutie.breedte / 320)
-      : 0;
-    const venster = berekenDownloadvenster(kaartvenster, resolutie, labelMaat);
-    if (labelMaat) {
-      // De afgeronde pixelbreedte en -hoogte hebben elk hun eigen schaal.
-      raster.afstandX *= venster.kaartvlak[2] / kaartvenster.kaartvlak[2];
-      raster.afstandY *= venster.kaartvlak[3] / kaartvenster.kaartvlak[3];
-      raster.labelMaat = labelMaat;
-    }
-    const afbeelding = maakDownloadCanvas(formaat, resolutie);
+    kaart.status.textContent = "Kaart ophalen…";
+    const kaartvenster = berekenEsp32Kaartvenster(getoondKaartvenster);
+    const venster = berekenDownloadvenster(kaartvenster, resolutie);
+    const afbeelding = maakDownloadCanvas(resolutie);
     const pen = afbeelding.getContext("2d");
-    const pad = maakGrenspad(venster.schermpunten);
-    pen.save();
-    if (!tegelkaart) pen.clip(pad);
     await tekenKaarttegels(pen, kaart.bron, venster, signal);
-    tekenRaster(pen, venster.kaartvlak, raster);
-    pen.restore();
-    tekenRodeGrens(pen, pad);
-    tekenRasterlabels(pen, venster.kaartvlak, raster);
+    tekenRodeGrens(pen, maakGrenspad(venster.schermpunten));
     tekenBronvermelding(pen, afbeelding.width, kaart.bronvermelding);
 
-    foutmelding = "Dit formaat kon niet worden opgeslagen. Kies een ander bestandsformaat.";
-    let exportbestand;
-    if (tegelkaart) {
-      kaart.status.textContent = "Tegelkaart maken…";
-      foutmelding = "De tegelkaart kon niet worden gemaakt. Probeer een lagere resolutie.";
-      exportbestand = await maakEsp32Tegelkaart(afbeelding, venster, signal);
-    } else {
-      exportbestand = await maakRasterbestand(afbeelding, formaat);
-    }
+    kaart.status.textContent = "Kaart opslaan…";
+    foutmelding = "Kaart opslaan mislukt. Probeer een lagere resolutie.";
+    const exportbestand = tegelkaart
+      ? await maakEsp32Tegelkaart(afbeelding, venster, signal)
+      : await maakJpgKaart(afbeelding, venster);
     if (signal.aborted) return;
-    const extensie = tegelkaart ? "rdmap" : (formaat === "jpeg" ? "jpg" : formaat);
-    const naam = maat === "320x240" ? "kaart" : `kaart-${maat}`;
-    startDownload(exportbestand, `${naam}.${extensie}`);
+
+    const extensie = tegelkaart ? "rdmap" : "jpg";
+    const naam = maat === "320x240" ? "kaart" : "kaart-" + maat;
+    startDownload(exportbestand, naam + "." + extensie);
     foutmelding = "";
   } catch {
     // De foutmelding hoort bij de stap die nog bezig was.
@@ -598,13 +568,10 @@ async function downloadKaart(kaart) {
   }
 }
 
-async function maakRasterbestand(afbeelding, formaat) {
-  if (formaat === "bmp") return maakBmpBestand(afbeelding);
-  if (formaat === "bin") return maakRgb565Bestand(afbeelding);
-  const bestandstype = `image/${formaat}`;
-  const bestand = await new Promise((resolve) => afbeelding.toBlob(resolve, bestandstype, 0.92));
-  if (bestand?.type !== bestandstype) throw new Error("Onbeschikbaar bestandsformaat");
-  return bestand;
+async function maakJpgKaart(afbeelding, venster) {
+  const jpeg = await new Promise((resolve) => afbeelding.toBlob(resolve, "image/jpeg", 0.92));
+  if (jpeg?.type !== "image/jpeg") throw new Error("JPG opslaan mislukt.");
+  return voegRdRasterGegevensToe(jpeg, venster);
 }
 
 function annuleerRasterdownload(kaart) {
@@ -612,42 +579,6 @@ function annuleerRasterdownload(kaart) {
   kaart.rasterAanvraag.abort();
   kaart.rasterAanvraag = null;
   kaart.status.textContent = "";
-}
-
-async function downloadStraatkaartSvg(kaart) {
-  const kaartvenster = getoondKaartvenster;
-  const { signal } = kaartAanvraag;
-  const laadtekst = "Vectorkaart ophalen…";
-  kaart.svgSignaal = signal;
-  kaart.svgStatus.textContent = laadtekst;
-  werkDownloadknopBij(kaart);
-
-  try {
-    const lagen = await haalVectorlagenOp(kaartvenster, signal);
-    if (signal.aborted || kaart.formaat.value !== "svg") return;
-    const raster = leesRasterinstelling(kaartvenster);
-    if (!raster.fout) {
-      const bestand = maakStraatkaartSvg(
-        kaartvenster,
-        lagen,
-        raster,
-        kaart.bronvermelding,
-      );
-      startDownload(bestand, "kaart.svg");
-    }
-  } catch (fout) {
-    if (!signal.aborted && kaart.formaat.value === "svg") {
-      kaart.svgStatus.textContent = fout instanceof RangeError
-        ? fout.message
-        : "De vectorkaart kon niet worden opgehaald. Probeer het opnieuw.";
-    }
-  } finally {
-    if (kaart.svgSignaal === signal) {
-      kaart.svgSignaal = null;
-      if (kaart.svgStatus.textContent === laadtekst) kaart.svgStatus.textContent = "";
-      werkDownloadknopBij(kaart);
-    }
-  }
 }
 
 const formulier = document.querySelector("#hoekpunt-formulier");
@@ -664,6 +595,7 @@ const kaarthoogte = document.querySelector("#kaarthoogte");
 const lengteGetal = new Intl.NumberFormat("nl-NL", { maximumFractionDigits: 3 });
 const luchtfotoCanvas = document.querySelector("#grens");
 const kaartvergelijking = document.querySelector("#kaartvergelijking");
+const kaartformaat = document.querySelector("#kaartformaat");
 const kaartresolutie = document.querySelector("#kaartresolutie");
 const rasterSchakelaar = document.querySelector("#raster-aan");
 const rasterVakgrootte = document.querySelector("#raster-vakgrootte");
@@ -675,7 +607,6 @@ const luchtfoto = {
   bron: { ...pdokLuchtfoto, laag: "Actueel_ortho25" },
   canvas: luchtfotoCanvas,
   status: document.querySelector("#luchtfoto-status"),
-  formaat: document.querySelector("#luchtfoto-formaat"),
   downloadknop: document.querySelector("#download-luchtfoto"),
   bronvermelding: "© Beeldmateriaal Nederland via PDOK (CC BY 4.0)",
   afbeelding: null,
@@ -685,7 +616,6 @@ const winterluchtfoto = {
   bron: { ...pdokLuchtfoto, laag: "Actueel_orthoHR" },
   canvas: document.querySelector("#winterluchtfoto"),
   status: document.querySelector("#winterluchtfoto-status"),
-  formaat: document.querySelector("#winterluchtfoto-formaat"),
   downloadknop: document.querySelector("#download-winterluchtfoto"),
   bronvermelding: luchtfoto.bronvermelding,
   afbeelding: null,
@@ -695,9 +625,6 @@ const straatkaart = {
   bron: pdokStraatkaart,
   canvas: document.querySelector("#straatkaart"),
   status: document.querySelector("#straatkaart-status"),
-  formaat: document.querySelector("#straatkaart-formaat"),
-  svgStatus: document.querySelector("#straatkaart-export-status"),
-  svgSignaal: null,
   downloadknop: document.querySelector("#download-straatkaart"),
   bronvermelding: "© Kadaster TOP10NL via PDOK (CC BY 4.0)",
   afbeelding: null,
@@ -723,7 +650,6 @@ function wisVoorbeeld() {
     kaart.uitsnede = null;
     kaart.canvas.hidden = true;
     kaart.downloadknop.disabled = true;
-    kaart.svgStatus?.replaceChildren();
     kaart.status.textContent = "";
   }
 }
@@ -828,12 +754,8 @@ function werkTekenrasterBij(punten, kaartvenster, raster) {
   tekenraster.setBounds(grenzen);
 }
 
-function werkDownloadknopBij(kaart, raster = leesRasterinstelling(getoondKaartvenster)) {
-  const downloadKlaar = kaart.formaat.value === "svg"
-    ? getoondKaartvenster && kaart.svgSignaal !== kaartAanvraag.signal
-    : kaart.uitsnede;
-  const rasterFout = kaart.formaat.value !== "esp32-tegels" && raster.fout;
-  kaart.downloadknop.disabled = Boolean(rasterFout || kaart.rasterAanvraag || !downloadKlaar);
+function werkDownloadknopBij(kaart) {
+  kaart.downloadknop.disabled = Boolean(kaart.rasterAanvraag || !kaart.uitsnede);
 }
 
 function werkKaartbeeldBij(kaart, kaartvenster, afbeelding, raster) {
@@ -844,7 +766,7 @@ function werkKaartbeeldBij(kaart, kaartvenster, afbeelding, raster) {
     raster,
   );
   kaart.uitsnede = uitsnede;
-  werkDownloadknopBij(kaart, raster);
+  werkDownloadknopBij(kaart);
 }
 
 function werkRasterBij() {
@@ -867,7 +789,7 @@ function werkRasterBij() {
     if (kaart.afbeelding) {
       werkKaartbeeldBij(kaart, kaartvenster, kaart.afbeelding, raster);
     } else {
-      werkDownloadknopBij(kaart, raster);
+      werkDownloadknopBij(kaart);
     }
   }
 }
@@ -1174,18 +1096,16 @@ rasterSchakelaar.addEventListener("change", werkRasterBij);
 rasterVakgrootte.addEventListener("input", werkRasterBij);
 rasterKleur.addEventListener("input", werkRasterBij);
 rasterTransparantie.addEventListener("input", werkRasterBij);
-kaartresolutie.addEventListener("change", () => {
+function werkBestandskeuzeBij() {
   for (const kaart of kaarten) {
     annuleerRasterdownload(kaart);
     werkDownloadknopBij(kaart);
   }
-});
+}
+
+kaartformaat.addEventListener("change", werkBestandskeuzeBij);
+kaartresolutie.addEventListener("change", werkBestandskeuzeBij);
 for (const kaart of kaarten) {
-  kaart.formaat.addEventListener("change", () => {
-    annuleerRasterdownload(kaart);
-    if (kaart.formaat.value !== "svg") kaart.svgStatus?.replaceChildren();
-    werkDownloadknopBij(kaart);
-  });
   kaart.downloadknop.addEventListener("click", () => downloadKaart(kaart));
 }
 

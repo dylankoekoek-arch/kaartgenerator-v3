@@ -39,10 +39,10 @@ Draai je liever in de andere richting om in te zoomen, wissel dan de twee buiten
 ## 3. Zet de kaart op de ESP32
 
 1. Installeer de **LittleFS Uploader** en herstart Arduino IDE. [Uploader installeren](https://github.com/earlephilhower/arduino-littlefs-upload#installation)
-2. De huidige kaart staat al klaar als `kaartdisplay/data/kaart-2560x1920.rdmap`. Kies voor een andere kaart **Tegelkaart (.rdmap)** in de kaartgenerator. Zet de download in `kaartdisplay/data/` en haal het vorige kaartbestand uit die map. De bestandsnaam is vrij.
+2. De huidige kaart staat al klaar als `kaartdisplay/data/kaart-2560x1920.rdmap`. Kies voor een andere kaart **Tegelkaart (.rdmap)** of **JPG (.jpg)** in de kaartgenerator. Zet de download in `kaartdisplay/data/` en haal het vorige kaartbestand uit die map. De bestandsnaam is vrij.
 3. Laat de bord- en partitie-instellingen staan. Sluit de seriële monitor, druk op **Ctrl+Shift+P** en kies **Upload LittleFS to Pico/ESP8266/ESP32**. Druk na het uploaden op **RESET** of **EN**.
 
-De tegelkaart laadt zichtbare tegels uit LittleFS en bewaart recent gebruikte tegels in RAM. Zodra de volledige bronresolutie in gebruik is, vergroot verder inzoomen de bestaande pixels. **JPEG voor ESP32** blijft bruikbaar als oudere export. De uploader zet de hele `data`-map over.
+De tegelkaart laadt zichtbare tegels uit LittleFS en bewaart recent gebruikte tegels in RAM. Zodra de volledige bronresolutie in gebruik is, vergroot verder inzoomen de bestaande pixels. Voor een JPEG-test houd je alleen het `.jpg`-bestand in de map `data`, omdat tegelkaarten voorrang hebben. De uploader zet de hele `data`-map over.
 
 ## 4. Bedien de kaart
 
@@ -56,6 +56,6 @@ Open de seriële monitor in Arduino IDE op **115200 baud**. Typ een opdracht en 
 
 Kleine letters werken ook. Met het draaiwiel op de NodeMCU-32S kies je dezelfde zestien zoomniveaus. Na een seriële zoomopdracht neemt het wiel de zoom weer over zodra je naar een andere wielstand draait.
 
-Met **Tegelkaart (.rdmap)** en **JPEG voor ESP32** begint het RD-raster aan. Een vak is 100 bij 100 RD-meter bij elk zoomniveau. De letters staan onderaan en de cijfers links. Het scherm tekent deze labels over de foto en werkt ze bij als je de kaart verschuift. Een blauw pijltje wijst omhoog vanuit het midden van het scherm.
+Met **Tegelkaart (.rdmap)** en **JPG** begint het RD-raster aan. Een vak is 100 bij 100 RD-meter bij elk zoomniveau. De letters staan onderaan en de cijfers links. Het scherm tekent deze labels over de foto en werkt ze bij als je de kaart verschuift. Een blauw pijltje wijst omhoog vanuit het midden van het scherm.
 
 Het raster en de randlabels stoppen bij de kaartgrens. Buiten de afbeelding wordt het scherm zwart.

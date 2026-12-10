@@ -233,6 +233,7 @@ canvas:not([hidden]) {
 .kaart-formaat {
   justify-content: center;
 }
+.kaart-formaat label,
 .raster-instellingen label,
 .raster-transparantie {
   display: inline-flex;

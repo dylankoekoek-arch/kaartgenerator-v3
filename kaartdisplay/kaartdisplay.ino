@@ -9,10 +9,24 @@
 #include <stdlib.h>
 #include <string.h>
 
+// Haal de // weg om de GPS op de NodeMCU-32S weer te gebruiken.
+
+// #define GEBRUIK_GPS
+
 #if defined(CONFIG_IDF_TARGET_ESP32)
 #include <driver/gpio.h>
 
-constexpr uint8_t ZoomwielPin = 32;  // P32 op de NodeMCU-32S.
+constexpr uint8_t ZoomwielPin = 32;
+#if defined(GEBRUIK_GPS)
+constexpr int8_t GpsRxPin = 16;
+constexpr int8_t GpsTxPin = 17;
+constexpr int GpsRegelHoogte = 14;
+constexpr unsigned long GpsTimeoutMs = 3000;
+constexpr size_t GpsRegelLengte = 40;
+
+char gpsRegel[GpsRegelLengte] = "GPS: wacht op data";
+void tekenGpsRegel(Adafruit_GFX& doel);
+#endif
 constexpr int8_t SchermSck = 22;
 constexpr int8_t SchermMosi = 21;
 constexpr int8_t SchermCs = 27;
@@ -73,6 +87,65 @@ int voorbeeldBreedte = 0;
 int voorbeeldHoogte = 0;
 int voorbeeldBronBreedte = 0;
 int voorbeeldBronHoogte = 0;
+bool jpegVoorbeeldHerstellen = false;
+
+constexpr uint32_t JpegInternGeheugen = MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT;
+constexpr uint32_t JpegExternGeheugen = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+constexpr size_t JpegWerkruimte = 16 * 1024;
+
+class JpegSchermbuffer : public Adafruit_GFX {
+ public:
+  static constexpr int Breedte = 320;
+  static constexpr int Hoogte = 240;
+  static constexpr size_t Bytes = size_t(Breedte) * Hoogte * sizeof(uint16_t);
+
+  JpegSchermbuffer() : Adafruit_GFX(Breedte, Hoogte) {}
+
+  bool reserveer(uint32_t geheugen) {
+    // Meerdere delen maken ook RAM bruikbaar dat over verschillende blokken is verdeeld.
+    for (uint16_t*& deel : delen) {
+      deel = static_cast<uint16_t*>(heap_caps_calloc(PixelsPerDeel, sizeof(uint16_t), geheugen));
+      if (!deel) {
+        geefVrij();
+        return false;
+      }
+    }
+    return true;
+  }
+
+  void geefVrij() {
+    for (uint16_t*& deel : delen) {
+      free(deel);
+      deel = nullptr;
+    }
+  }
+
+  bool actief() const { return delen[0] != nullptr; }
+
+  uint16_t* rij(int y) {
+    return delen[y / RijenPerDeel] + (y % RijenPerDeel) * Breedte;
+  }
+
+  void drawPixel(int16_t x, int16_t y, uint16_t kleur) override {
+    if (x >= 0 && x < Breedte && y >= 0 && y < Hoogte) rij(y)[x] = kleur;
+  }
+
+  void toon() {
+    scherm.startWrite();
+    scherm.setAddrWindow(0, 0, Breedte, Hoogte);
+    for (uint16_t* deel : delen) {
+      scherm.writePixels(deel, PixelsPerDeel);
+    }
+    scherm.endWrite();
+  }
+
+ private:
+  static constexpr int RijenPerDeel = 8;
+  static constexpr int PixelsPerDeel = Breedte * RijenPerDeel;
+  uint16_t* delen[Hoogte / RijenPerDeel] = {};
+};
+
+JpegSchermbuffer jpegSchermbuffer;
 
 #if defined(CONFIG_IDF_TARGET_ESP32)
 constexpr int AdcBits = 12;
@@ -116,12 +189,19 @@ int leesZoomwiel() {
 
 void toonFout(const char* melding) {
   scherm.fillScreen(ST77XX_BLACK);
+#if defined(CONFIG_IDF_TARGET_ESP32) && defined(GEBRUIK_GPS)
+  scherm.setCursor(10, GpsRegelHoogte + 10);
+#else
   scherm.setCursor(10, 10);
+#endif
   scherm.setTextColor(ST77XX_WHITE);
   scherm.setTextSize(2);
   scherm.setTextWrap(true);
   scherm.println(melding);
   Serial.println(melding);
+#if defined(CONFIG_IDF_TARGET_ESP32) && defined(GEBRUIK_GPS)
+  tekenGpsRegel(scherm);
+#endif
 }
 
 bool heeftRdKaart() {
@@ -135,6 +215,112 @@ int schermKaartLinks() {
 int schermKaartOnder() {
   return scherm.height() - (heeftRdKaart() ? LabelHoogte : 0);
 }
+
+#if defined(CONFIG_IDF_TARGET_ESP32) && defined(GEBRUIK_GPS)
+void tekenGpsRegel(Adafruit_GFX& doel) {
+  const int links = kaart.pad.isEmpty() ? 0 : schermKaartLinks();
+  doel.fillRect(links, 0, doel.width() - links, GpsRegelHoogte, ST77XX_BLACK);
+  doel.setCursor(links + 4, 3);
+  doel.setTextColor(ST77XX_WHITE);
+  doel.setTextSize(1);
+  doel.setTextWrap(false);
+  doel.print(gpsRegel);
+}
+
+bool leesNmeaCoordinaat(const char* tekst, const char* richting, bool isBreedtegraad,
+                       double& graden) {
+  const char positief = isBreedtegraad ? 'N' : 'E';
+  const char negatief = isBreedtegraad ? 'S' : 'W';
+  if ((richting[0] != positief && richting[0] != negatief) || richting[1] != '\0') return false;
+
+  char* einde;
+  const double waarde = strtod(tekst, &einde);
+  if (einde == tekst || *einde != '\0' || !isfinite(waarde) || waarde < 0) return false;
+
+  // NMEA gebruikt graden en decimale minuten, bijvoorbeeld 5206.0000.
+  const double heleGraden = floor(waarde / 100);
+  const double minuten = waarde - heleGraden * 100;
+  const double decimaal = heleGraden + minuten / 60;
+  if (minuten >= 60 || decimaal > (isBreedtegraad ? 90 : 180)) return false;
+
+  graden = richting[0] == negatief ? -decimaal : decimaal;
+  return true;
+}
+
+bool leesGga(char* zin, char* regel) {
+  // Accepteer zowel $GPGGA als $GNGGA en controleer de checksum.
+  if (zin[0] != '$' || strlen(zin) < 10 || strncmp(zin + 3, "GGA,", 4) != 0) return false;
+  char* ster = strchr(zin, '*');
+  if (!ster || strlen(ster + 1) != 2 ||
+      !isxdigit(static_cast<unsigned char>(ster[1])) ||
+      !isxdigit(static_cast<unsigned char>(ster[2]))) return false;
+  uint8_t checksum = 0;
+  for (const char* teken = zin + 1; teken < ster; ++teken) {
+    checksum ^= uint8_t(*teken);
+  }
+  if (checksum != strtoul(ster + 1, nullptr, 16)) return false;
+  *ster = '\0';
+
+  char* velden[6];  // UTC, breedtegraad, N/S, lengtegraad, E/W, fixkwaliteit.
+  char* volgende = zin + 7;
+  for (char*& veld : velden) {
+    veld = volgende;
+    char* komma = strchr(volgende, ',');
+    if (!komma) return false;
+    *komma = '\0';
+    volgende = komma + 1;
+  }
+
+  const char* kwaliteit = velden[5];
+  double breedtegraad;
+  double lengtegraad;
+  if (kwaliteit[0] >= '1' && kwaliteit[0] <= '5' && kwaliteit[1] == '\0' &&
+      leesNmeaCoordinaat(velden[1], velden[2], true, breedtegraad) &&
+      leesNmeaCoordinaat(velden[3], velden[4], false, lengtegraad)) {
+    snprintf(regel, GpsRegelLengte, "GPS: %.6f, %.6f", breedtegraad, lengtegraad);
+  } else {
+    strcpy(regel, "GPS: wacht op fix");
+  }
+  return true;
+}
+
+void werkGpsRegelBij() {
+  static char zin[96];
+  static size_t lengte = 0;
+  static unsigned long laatsteGga = 0;
+  char regel[GpsRegelLengte];
+  bool ontvangen = false;
+  while (Serial2.available()) {
+    const char teken = char(Serial2.read());
+    if (teken == '$') {
+      zin[0] = teken;
+      lengte = 1;
+    } else if (teken == '\n') {
+      zin[lengte] = '\0';
+      if (lengte && leesGga(zin, regel)) {
+        laatsteGga = millis();
+        ontvangen = true;
+      }
+      lengte = 0;
+    } else if (lengte && teken != '\r') {
+      if (lengte < sizeof(zin) - 1) {
+        zin[lengte++] = teken;
+      } else {
+        lengte = 0;
+      }
+    }
+  }
+
+  if (!ontvangen) {
+    if (millis() - laatsteGga < GpsTimeoutMs) return;
+    strcpy(regel, "GPS: wacht op data");
+  }
+  if (strcmp(regel, gpsRegel) != 0) {
+    strcpy(gpsRegel, regel);
+    tekenGpsRegel(scherm);
+  }
+}
+#endif
 
 int begrensPositie(int positie, int inhoudBegin, int inhoudEinde,
                    int schermBegin, int schermEinde) {
@@ -196,7 +382,9 @@ bool tekenJpegBlok(int16_t x, int16_t y, uint16_t breedte, uint16_t hoogte,
   if (blokBoven >= scherm.height()) {
     return false;
   }
-  if (bronBreedte == weergave.breedte && bronHoogte == weergave.hoogte) {
+  const bool gebufferd = jpegSchermbuffer.actief();
+  const bool zelfdeSchaal = bronBreedte == weergave.breedte && bronHoogte == weergave.hoogte;
+  if (!gebufferd && zelfdeSchaal) {
     scherm.drawRGBBitmap(blokLinks, blokBoven, pixels, breedte, hoogte);
     return true;
   }
@@ -212,6 +400,14 @@ bool tekenJpegBlok(int16_t x, int16_t y, uint16_t breedte, uint16_t hoogte,
     return true;
   }
 
+  if (zelfdeSchaal) {
+    for (int schermY = boven; schermY < onder; ++schermY) {
+      const uint16_t* bron = pixels + (schermY - blokBoven) * breedte + (links - blokLinks);
+      memcpy(jpegSchermbuffer.rij(schermY) + links, bron, zichtBreedte * sizeof(uint16_t));
+    }
+    return true;
+  }
+
   // Gebruik minder rijen per overdracht wanneer het blok breder wordt.
   constexpr int PixelsPerOverdracht = 2048;
   static uint16_t geschaaldeRijen[PixelsPerOverdracht];
@@ -220,12 +416,14 @@ bool tekenJpegBlok(int16_t x, int16_t y, uint16_t breedte, uint16_t hoogte,
     const int rijen = min(rijenPerOverdracht, onder - startY);
     for (int rij = 0; rij < rijen; ++rij) {
       const int bronY = (startY + rij - weergave.y) * bronHoogte / weergave.hoogte - y;
+      uint16_t* doel = gebufferd ? jpegSchermbuffer.rij(startY + rij) + links
+                                 : geschaaldeRijen + rij * zichtBreedte;
       for (int kolom = 0; kolom < zichtBreedte; ++kolom) {
         const int bronX = (links + kolom - weergave.x) * bronBreedte / weergave.breedte - x;
-        geschaaldeRijen[rij * zichtBreedte + kolom] = pixels[bronY * breedte + bronX];
+        doel[kolom] = pixels[bronY * breedte + bronX];
       }
     }
-    scherm.drawRGBBitmap(links, startY, geschaaldeRijen, zichtBreedte, rijen);
+    if (!gebufferd) scherm.drawRGBBitmap(links, startY, geschaaldeRijen, zichtBreedte, rijen);
   }
   return true;
 }
@@ -243,7 +441,7 @@ void maakKolomlabel(int index, char* tekst, size_t lengte) {
   tekst[i] = '\0';
 }
 
-void tekenRdAs(bool kolommen, float begin, float einde, float afstand,
+void tekenRdAs(Adafruit_GFX& doel, bool kolommen, float begin, float einde, float afstand,
                int schermBegin, int schermEinde, int lijnBegin, int lijnEinde) {
   const float zichtbaarBegin = max(begin, float(schermBegin));
   const float zichtbaarEinde = min(einde, float(schermEinde));
@@ -261,9 +459,9 @@ void tekenRdAs(bool kolommen, float begin, float einde, float afstand,
     const int lijn = lroundf(grens);
     if (rasterAan && index > 0 && lijn > schermBegin && lijn < schermEinde) {
       if (kolommen) {
-        scherm.drawFastVLine(lijn, lijnBegin, lijnEinde - lijnBegin, RasterKleur);
+        doel.drawFastVLine(lijn, lijnBegin, lijnEinde - lijnBegin, RasterKleur);
       } else {
-        scherm.drawFastHLine(-lijn, lijnBegin, lijnEinde - lijnBegin, RasterKleur);
+        doel.drawFastHLine(-lijn, lijnBegin, lijnEinde - lijnBegin, RasterKleur);
       }
     }
 
@@ -286,15 +484,15 @@ void tekenRdAs(bool kolommen, float begin, float einde, float afstand,
     }
     vorigLabelEinde = labelBegin + labelMaat + 2;
     if (kolommen) {
-      scherm.setCursor(labelBegin, schermKaartOnder() + (LabelHoogte - 8) / 2);
+      doel.setCursor(labelBegin, schermKaartOnder() + (LabelHoogte - 8) / 2);
     } else {
-      scherm.setCursor((LabelBreedte - tekstBreedte) / 2, -centrum - 4);
+      doel.setCursor((LabelBreedte - tekstBreedte) / 2, -centrum - 4);
     }
-    scherm.print(tekst);
+    doel.print(tekst);
   }
 }
 
-void tekenRdRaster() {
+void tekenRdRaster(Adafruit_GFX& doel) {
   const RasterGegevens& raster = kaart.raster;
   const float schaalX = float(weergave.breedte) / kaart.breedte;
   const float schaalY = float(weergave.hoogte) / kaart.hoogte;
@@ -305,33 +503,36 @@ void tekenRdRaster() {
   const float afstandX = (rechts - links) * (RdVakMeter * 1000.0f / raster.breedteMm);
   const float afstandY = (onder - boven) * (RdVakMeter * 1000.0f / raster.hoogteMm);
 
-  scherm.fillRect(0, 0, LabelBreedte, scherm.height(), LabelAchtergrond);
-  scherm.fillRect(LabelBreedte, schermKaartOnder(), scherm.width() - LabelBreedte,
+  doel.fillRect(0, 0, LabelBreedte, doel.height(), LabelAchtergrond);
+  doel.fillRect(LabelBreedte, schermKaartOnder(), doel.width() - LabelBreedte,
                   LabelHoogte, LabelAchtergrond);
-  scherm.setTextSize(1);
-  scherm.setTextColor(ST77XX_WHITE);
-  scherm.setTextWrap(false);
-  tekenRdAs(true, links, rechts, afstandX, schermKaartLinks(), scherm.width(),
+  doel.setTextSize(1);
+  doel.setTextColor(ST77XX_WHITE);
+  doel.setTextWrap(false);
+  tekenRdAs(doel, true, links, rechts, afstandX, schermKaartLinks(), doel.width(),
             max(0, int(ceilf(boven))), min(schermKaartOnder(), int(ceilf(onder))));
   // Voor rijen loopt de as in RD-richting van onder naar boven.
-  tekenRdAs(false, -onder, -boven, afstandY, -schermKaartOnder(), 0,
-            max(schermKaartLinks(), int(ceilf(links))), min(int(scherm.width()), int(ceilf(rechts))));
+  tekenRdAs(doel, false, -onder, -boven, afstandY, -schermKaartOnder(), 0,
+            max(schermKaartLinks(), int(ceilf(links))), min(int(doel.width()), int(ceilf(rechts))));
 }
 
-void tekenPijl() {
-  const int middenX = scherm.width() / 2;
-  const int middenY = scherm.height() / 2;
-  scherm.fillTriangle(middenX, middenY - 7, middenX - 5, middenY + 5,
+void tekenPijl(Adafruit_GFX& doel) {
+  const int middenX = doel.width() / 2;
+  const int middenY = doel.height() / 2;
+  doel.fillTriangle(middenX, middenY - 7, middenX - 5, middenY + 5,
                       middenX + 5, middenY + 5, PijlKleur);
-  scherm.drawTriangle(middenX, middenY - 7, middenX - 5, middenY + 5,
+  doel.drawTriangle(middenX, middenY - 7, middenX - 5, middenY + 5,
                       middenX + 5, middenY + 5, ST77XX_BLACK);
 }
 
-void tekenKaartlagen() {
+void tekenKaartlagen(Adafruit_GFX& doel) {
   if (heeftRdKaart()) {
-    tekenRdRaster();
+    tekenRdRaster(doel);
   }
-  tekenPijl();
+  tekenPijl(doel);
+#if defined(CONFIG_IDF_TARGET_ESP32) && defined(GEBRUIK_GPS)
+  tekenGpsRegel(doel);
+#endif
 }
 
 bool bewaarVoorbeeldBlok(int16_t x, int16_t y, uint16_t breedte, uint16_t hoogte,
@@ -373,11 +574,7 @@ bool laadKaartInGeheugen(int schaal, int breedte, int hoogte, bool gebruikPsram)
   TJpgDec.setCallback(bewaarVoorbeeldBlok);
   const JRESULT resultaat = TJpgDec.drawFsJpg(0, 0, kaart.pad, LittleFS);
   TJpgDec.setCallback(tekenJpegBlok);
-  if (resultaat == JDR_OK) {
-    Serial.printf("Kaart in %s: %d x %d pixels\n", gebruikPsram ? "PSRAM" : "RAM",
-                  voorbeeldBreedte, voorbeeldHoogte);
-    return true;
-  }
+  if (resultaat == JDR_OK) return true;
 
   free(kaartVoorbeeld);
   kaartVoorbeeld = nullptr;
@@ -388,13 +585,12 @@ bool laadKaartVoorbeeld() {
   if (psramFound() && laadKaartInGeheugen(1, kaart.breedte, kaart.hoogte, true)) return true;
 
   // De JPEG-decoder biedt alleen stappen van 2x. Bewaar zo nodig een tussenmaat.
-  constexpr size_t ReserveBytes = 16 * 1024;
-  const size_t vrijBlok = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
-  if (kaart.basisschaal > 1 && vrijBlok > ReserveBytes) {
+  const size_t vrijBlok = heap_caps_get_largest_free_block(JpegInternGeheugen);
+  if (kaart.basisschaal > 1 && vrijBlok > JpegWerkruimte) {
     const int schaal = kaart.basisschaal / 2;
     const int bronBreedte = kaart.breedte / schaal;
     const int bronHoogte = kaart.hoogte / schaal;
-    const size_t budget = vrijBlok - ReserveBytes;
+    const size_t budget = vrijBlok - JpegWerkruimte;
     const int breedte = min(bronBreedte, int(sqrt(double(budget) * bronBreedte / bronHoogte)));
     const int hoogte = breedte * bronHoogte / bronBreedte;
     if (breedte > kaart.breedte / kaart.basisschaal && hoogte > kaart.hoogte / kaart.basisschaal &&
@@ -443,19 +639,78 @@ void tekenKaartVoorbeeld() {
     scherm.writePixels(rij, breedte);
   }
   scherm.endWrite();
-  tekenKaartlagen();
+  tekenKaartlagen(scherm);
 }
 
-bool tekenKaart(bool wisScherm) {
-  if (wisScherm) {
-    scherm.fillScreen(ST77XX_BLACK);
-  }
-  TJpgDec.setJpgScale(weergave.jpegSchaal);
-  const JRESULT resultaat = TJpgDec.drawFsJpg(0, 0, kaart.pad, LittleFS);
-  if (resultaat != JDR_OK && resultaat != JDR_INTR) {
+void tekenZwarteKaartranden(int links, int boven, int rechts, int onder) {
+  const int schermBreedte = scherm.width();
+  const int schermHoogte = scherm.height();
+  if (boven) scherm.fillRect(0, 0, schermBreedte, boven, ST77XX_BLACK);
+  if (onder < schermHoogte) scherm.fillRect(0, onder, schermBreedte, schermHoogte - onder, ST77XX_BLACK);
+  if (links) scherm.fillRect(0, boven, links, onder - boven, ST77XX_BLACK);
+  if (rechts < schermBreedte) scherm.fillRect(rechts, boven, schermBreedte - rechts, onder - boven, ST77XX_BLACK);
+}
+
+bool reserveerJpegSchermbuffer() {
+  if (scherm.width() != JpegSchermbuffer::Breedte || scherm.height() != JpegSchermbuffer::Hoogte) {
     return false;
   }
-  tekenKaartlagen();
+
+  const bool heeftPsram = psramFound();
+  if (heeftPsram && jpegSchermbuffer.reserveer(JpegExternGeheugen)) return true;
+
+  const size_t nodig = JpegSchermbuffer::Bytes + JpegWerkruimte;
+  const size_t vrij = heap_caps_get_free_size(JpegInternGeheugen);
+  if (vrij < nodig) {
+    // Het overzicht kan bij uitzoomen opnieuw worden aangemaakt.
+    const size_t voorbeeldBytes = size_t(voorbeeldBreedte) * voorbeeldHoogte;
+    if (heeftPsram || !kaartVoorbeeld || vrij + voorbeeldBytes < nodig) return false;
+    free(kaartVoorbeeld);
+    kaartVoorbeeld = nullptr;
+    jpegVoorbeeldHerstellen = true;
+  }
+
+  return jpegSchermbuffer.reserveer(JpegInternGeheugen);
+}
+
+bool tekenJpegKaart() {
+  const int gewensteBreedte = min(weergave.breedte, int(kaart.breedte));
+  const int gewensteHoogte = min(weergave.hoogte, int(kaart.hoogte));
+  if (jpegVoorbeeldHerstellen && gewensteBreedte <= voorbeeldBreedte && gewensteHoogte <= voorbeeldHoogte) {
+    jpegVoorbeeldHerstellen = false;
+    laadKaartVoorbeeld();
+  }
+  if (kaartVoorbeeld && gewensteBreedte <= voorbeeldBreedte && gewensteHoogte <= voorbeeldHoogte) {
+    tekenKaartVoorbeeld();
+    return true;
+  }
+
+  const bool gebufferd = reserveerJpegSchermbuffer();
+  // Het oude beeld blijft zichtbaar terwijl de JPEG in de schermbuffer wordt opgebouwd.
+  TJpgDec.setJpgScale(weergave.jpegSchaal);
+  const JRESULT resultaat = TJpgDec.drawFsJpg(0, 0, kaart.pad, LittleFS);
+  if (resultaat == JDR_OK || resultaat == JDR_INTR) {
+    if (gebufferd) {
+      tekenKaartlagen(jpegSchermbuffer);
+      jpegSchermbuffer.toon();
+      jpegSchermbuffer.geefVrij();
+    } else {
+      const int schermBreedte = scherm.width();
+      const int schermHoogte = scherm.height();
+      tekenZwarteKaartranden(
+          constrain(weergave.x, 0, schermBreedte),
+          constrain(weergave.y, 0, schermHoogte),
+          constrain(weergave.x + weergave.breedte, 0, schermBreedte),
+          constrain(weergave.y + weergave.hoogte, 0, schermHoogte));
+      tekenKaartlagen(scherm);
+    }
+    return true;
+  }
+  if (gebufferd) jpegSchermbuffer.geefVrij();
+  if (!kaartVoorbeeld) return false;
+
+  Serial.println("JPEG opnieuw lezen mislukt, kaartbuffer gebruikt.");
+  tekenKaartVoorbeeld();
   return true;
 }
 
@@ -616,8 +871,6 @@ bool leesTegelkaart(File& bestand, const String& pad) {
     tegelPalet[i] = scherm.color565((i >> 5) * 255 / 7, ((i >> 2) & 7) * 255 / 7,
                                    (i & 3) * 255 / 3);
   }
-  Serial.printf("Tegelkaart: %d x %d pixels | %d tegels in RAM\n",
-                breedte, hoogte, aantalCacheTegels);
   return true;
 }
 
@@ -710,10 +963,7 @@ void tekenTegelkaart() {
   const int rechts = constrain(weergave.x + weergave.breedte, 0, schermBreedte);
   const int onder = constrain(weergave.y + weergave.hoogte, 0, schermHoogte);
 
-  if (boven) scherm.fillRect(0, 0, schermBreedte, boven, ST77XX_BLACK);
-  if (onder < schermHoogte) scherm.fillRect(0, onder, schermBreedte, schermHoogte - onder, ST77XX_BLACK);
-  if (links) scherm.fillRect(0, boven, links, onder - boven, ST77XX_BLACK);
-  if (rechts < schermBreedte) scherm.fillRect(rechts, boven, schermBreedte - rechts, onder - boven, ST77XX_BLACK);
+  tekenZwarteKaartranden(links, boven, rechts, onder);
 
   if (links < rechts && boven < onder) {
     const int kolommen = aantalTegels(bronBreedte);
@@ -738,7 +988,7 @@ void tekenTegelkaart() {
       }
     }
   }
-  tekenKaartlagen();
+  tekenKaartlagen(scherm);
 }
 
 void laadKaart(int beginZoom) {
@@ -752,7 +1002,6 @@ void laadKaart(int beginZoom) {
     return;
   }
 
-  bool tegelbestandGevonden = false;
   for (File bestand = hoofdmap.openNextFile(); bestand; bestand = hoofdmap.openNextFile()) {
     if (bestand.isDirectory()) continue;
 
@@ -765,14 +1014,10 @@ void laadKaart(int beginZoom) {
       return;
     }
     if (kaartpad.endsWith(".rdmap")) {
-      tegelbestandGevonden = true;
-      Serial.printf("Tegelbestand onbruikbaar: %s (%lu bytes)\n", kaartpad.c_str(),
-                    static_cast<unsigned long>(bestand.size()));
+      Serial.printf("Tegelkaart onleesbaar: %s\n", kaartpad.c_str());
     }
   }
 
-  Serial.println(tegelbestandGevonden ? "Geen leesbare tegelkaart in LittleFS."
-                                     : "Geen tegelkaart gevonden in LittleFS.");
   hoofdmap.rewindDirectory();
   TJpgDec.setCallback(tekenJpegBlok);
   const char* foutmelding = "Geen bruikbare kaart";
@@ -796,23 +1041,17 @@ void laadKaart(int beginZoom) {
     const int passendeHoogte = hoogte / schaal;
     if (passendeBreedte == 0 || passendeHoogte == 0 ||
         passendeBreedte > scherm.width() || passendeHoogte > scherm.height()) {
-      foutmelding = "Kies JPEG 320 x 240";
+      foutmelding = "JPG te groot (max. 2560 x 1920)";
       continue;
     }
 
-    Serial.printf("JPEG-weergave: %s\n", kaartpad.c_str());
     kaart = {kaartpad, breedte, hoogte, schaal, leesRasterGegevens(kaartpad, breedte, hoogte)};
     rasterAan = heeftRdKaart();
     weergave = {};
     stelZoomIn(beginZoom);
-    if (laadKaartVoorbeeld()) {
-      tekenKaartVoorbeeld();
-      return;
-    }
-    if (tekenKaart(true)) {
-      Serial.println("Geen kaartbuffer beschikbaar. De kaart wordt rechtstreeks uit JPEG getekend.");
-      return;
-    }
+    jpegVoorbeeldHerstellen = false;
+    laadKaartVoorbeeld();
+    if (tekenJpegKaart()) return;
   }
 
   kaart.pad = "";
@@ -821,7 +1060,6 @@ void laadKaart(int beginZoom) {
 
 void setup() {
   Serial.begin(115200);
-  Serial.println("Kaartdisplay: tegelkaart heeft voorrang.");
   SPI.begin(SchermSck, -1, SchermMosi, SchermCs);
   scherm.init(240, 320);
   scherm.setRotation(1);
@@ -830,7 +1068,14 @@ void setup() {
   beginZoom = initialiseerZoomwiel();
 #endif
   laadKaart(beginZoom);
-  Serial.printf("1 t/m %d: zoom | W, A, S, D: bewegen | G: raster\n", HoogsteZoom);
+#if defined(CONFIG_IDF_TARGET_ESP32) && defined(GEBRUIK_GPS)
+  Serial2.setRxBufferSize(1024);
+  Serial2.begin(9600, SERIAL_8N1, GpsRxPin, GpsTxPin);
+#endif
+  if (!kaart.pad.isEmpty()) {
+    Serial.printf("Kaart: %s\n", kaart.pad.c_str());
+    Serial.printf("Zoom 1-%d | WASD bewegen | G raster\n", HoogsteZoom);
+  }
 }
 
 int leesSerieleOpdracht(int& gevraagdeZoom) {
@@ -866,6 +1111,9 @@ int leesSerieleOpdracht(int& gevraagdeZoom) {
 
 void loop() {
   int wielZoom = 0;
+#if defined(CONFIG_IDF_TARGET_ESP32) && defined(GEBRUIK_GPS)
+  werkGpsRegelBij();
+#endif
 #if defined(CONFIG_IDF_TARGET_ESP32)
   wielZoom = leesZoomwiel();
 #endif
@@ -901,7 +1149,7 @@ void loop() {
         if (heeftRdKaart()) {
           rasterAan = !rasterAan;
         } else {
-          Serial.println("Kies JPEG voor ESP32 voor het 100 m-raster.");
+          Serial.println("Deze kaart heeft geen rastergegevens.");
           if (!wielZoom) return;
         }
         break;
@@ -915,14 +1163,9 @@ void loop() {
   if (zoomNiveau != oudeZoom || weergave.x != oudeX || weergave.y != oudeY || (opdracht == 'g' && heeftRdKaart())) {
     if (tegelBestand) {
       tekenTegelkaart();
-    } else if (kaartVoorbeeld) {
-      tekenKaartVoorbeeld();
-    } else if (!tekenKaart(true)) {
+    } else if (!tekenJpegKaart()) {
       toonFout("JPEG onleesbaar");
       return;
     }
   }
-
-  Serial.printf("Zoom %dx | x=%d y=%d | raster %s\n", zoomNiveau, max(0, -weergave.x),
-                max(0, -weergave.y), rasterAan ? "aan" : "uit");
 }
