@@ -1,5 +1,7 @@
 # Kaart op het ST7789V2-display zetten
 
+Open `kaartdisplay.ino` voor de NodeMCU-32S. Voor de XIAO gebruik je de [aparte XIAO-sketch](../kaartdisplay_xiao/). Beide sketches gebruiken `kaartdisplay_gedeeld.h` uit dezelfde projectmap.
+
 ## 1. Sluit het scherm aan
 
 Gebruik de pinlabels op de displayprint. Maak de verbindingen met de USB-kabel los. Het display gebruikt 3,3 V voor de voeding en de SPI-signalen. [Pinout van het TinyTronics-display](https://www.tinytronics.nl/nl/displays/tft/2-inch-ips-tft-display-240%2A320-pixels-spi-st7789v2)
@@ -31,7 +33,7 @@ Draai je liever in de andere richting om in te zoomen, wissel dan de twee buiten
 
 ## 2. Upload het programma
 
-1. Installeer in Arduino IDE 2 het bordpakket **esp32** van Espressif. Kies **NodeMCU-32S**, **ESP32 Dev Module** of **XIAO_ESP32S3** en de bijbehorende COM-poort. [Bordpakket installeren](https://docs.espressif.com/projects/arduino-esp32/en/latest/installing.html)
+1. Installeer in Arduino IDE 2 het bordpakket **esp32** van Espressif. Kies **NodeMCU-32S** of **ESP32 Dev Module** en de bijbehorende COM-poort. [Bordpakket installeren](https://docs.espressif.com/projects/arduino-esp32/en/latest/installing.html)
 2. Laat **Partition Scheme** op **Default** staan voor de meegeleverde tegelkaart van 2560 × 1920 pixels.
 3. Installeer via **Bibliotheekbeheer** de bibliotheken **Adafruit ST7735 and ST7789 Library** en **TJpg_Decoder**, inclusief de gevraagde afhankelijkheden.
 4. Open `kaartdisplay.ino` en klik op **Uploaden**.
@@ -59,3 +61,7 @@ Kleine letters werken ook. Met het draaiwiel op de NodeMCU-32S kies je dezelfde 
 Met **Tegelkaart (.rdmap)** en **JPG** begint het RD-raster aan. Een vak is 100 bij 100 RD-meter bij elk zoomniveau. De letters staan onderaan en de cijfers links. Het scherm tekent deze labels over de foto en werkt ze bij als je de kaart verschuift. Een blauw pijltje wijst omhoog vanuit het midden van het scherm.
 
 Het raster en de randlabels stoppen bij de kaartgrens. Buiten de afbeelding wordt het scherm zwart.
+
+## Naar een punt springen
+
+Kies in de seriële monitor een regeleinde zoals **New Line** en stuur `P 125 80`. Dat zet de punt van de blauwe pijl op 125 meter naar rechts en 80 meter omhoog vanaf linksonder in het kaartvlak. `0 0` is de linkeronderhoek van de geëxporteerde rechthoek. Die kan buiten de rode veldgrens liggen. De kaart behoudt het zoomniveau. Een punt buiten de kaartgrenzen wordt geweigerd. Gebruik bij decimalen een punt.
